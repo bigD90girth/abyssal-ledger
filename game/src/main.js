@@ -6,11 +6,12 @@
 
 import { CARDS, CARD_BY_ID, SUITS, counterOf } from './cards.js';
 import {
-  LANES, buildDeck, buildDeckFromIds, commitCost, drawCards, makeRng,
-  oxygenForRound, pressureForRound, resolveRound,
+  LANES, SONAR_COST, buildDeck, buildDeckFromIds, drawCards,
+  freshSonar, makeRng, oxygenForRound, oxygenLeft, pressureForRound,
+  resolveRound, sonarPing, sonarRevealedCards, sonarShift,
 } from './engine.js';
 import { intentLine, mostPlayedSuit, planRivalCommit, predictRivalTotals, readsYouLine } from './ai.js';
-import { searchHint } from './hint.js';
+import { searchHint, sonarPredictedTotals } from './hint.js';
 import {
   RIVALS, boonTierForRival, draftBoons, draftOffers, freshRun, isUnlocked,
   loadSave, rivalStats, starsForWin, storeSave,
@@ -70,7 +71,8 @@ function startDuel(index) {
     committed: [[], [], []], rivalPlan: { lanes: [[], [], []], cost: 0 },
     pressure: pressureForRound(1), oxygen: 0, phase: 'commit',
     hint: null, lastResult: null, history: [], floaters: [],
-    intent: '', reads: '', predicted: [0, 0, 0],
+    sonar: freshSonar(), shiftPick: null,
+    intent: '', reads: '', predicted: [0, 0, 0], predictedBase: [0, 0, 0],
     log: [`<b>${rival.name}</b> rises from ${rival.depth}. “${rival.taunt}”`],
   };
   state.duel = duel;
@@ -93,6 +95,8 @@ function beginRound() {
   d.hint = null;
   d.lastResult = null;
   d.floaters = [];
+  d.sonar = freshSonar();
+  d.shiftPick = null;
   d.pressure = pressureForRound(d.round);
   d.oxygen = oxygenForRound(d.round, state.run.oxygenBonus);
   const rivalOxygen = Math.max(3, oxygenForRound(d.round, d.rivalStats.oxygenBonus));
@@ -106,8 +110,15 @@ function beginRound() {
   d.rivalPlan = planRivalCommit(d.rivalHand, rivalOxygen, d.pressure, d.history, rng, d.rivalStats.skill);
   d.intent = intentLine(d.rivalPlan, rival.name.split(',')[0]);
   d.reads = readsYouLine(d.history, rival.name.split(',')[0]);
-  d.predicted = predictRivalTotals(d.rivalPlan, 4.6 + state.rivalIndex * 0.35);
+  d.predictedBase = predictRivalTotals(d.rivalPlan, 4.6 + state.rivalIndex * 0.35);
+  d.predicted = [...d.predictedBase];
   state.selected = null;
+}
+
+// Oxygen you can still spend this round: pool minus commits minus pings.
+function oxygenNow() {
+  const d = state.duel;
+  return oxygenLeft(d.oxygen, d.committed, d.sonar.spent);
 }
 
 function logLine(html) { state.duel.log.push(html); }
@@ -116,6 +127,8 @@ function logLine(html) { state.duel.log.push(html); }
 function selectCard(index) {
   const d = state.duel;
   if (!d || d.phase !== 'commit' || index >= d.hand.length) return;
+  d.sonar.armed = false;
+  d.shiftPick = null;
   state.selected = state.selected === index ? null : index;
   sfx.select();
   render();
@@ -123,11 +136,16 @@ function selectCard(index) {
 
 function commitToLane(laneIndex) {
   const d = state.duel;
-  if (!d || d.phase !== 'commit' || state.selected === null) return;
+  if (!d || d.phase !== 'commit') return;
+  // An armed sonar turns the trench click into a ping; a picked committed
+  // card turns it into the shift destination. Otherwise it is a commit.
+  if (d.sonar.armed) { pingLane(laneIndex); return; }
+  if (d.shiftPick) { shiftToLane(laneIndex); return; }
+  if (state.selected === null) return;
   const card = d.hand[state.selected];
   if (!card) return;
-  if (commitCost(d.committed) + card.cost > d.oxygen) {
-    logLine(`Not enough Oxygen for <b>${card.name}</b> (${card.cost}◍).`);
+  if (card.cost > oxygenNow()) {
+    logLine(`Not enough Oxygen for <b>${card.name}</b> (${card.cost}◍, ${oxygenNow()}◍ left${d.sonar.spent ? ` after ${d.sonar.spent}◍ of sonar` : ''}).`);
     render();
     return;
   }
@@ -142,6 +160,7 @@ function commitToLane(laneIndex) {
 function undoCommit() {
   const d = state.duel;
   if (!d || d.phase !== 'commit') return;
+  d.shiftPick = null;
   for (let i = 2; i >= 0; i--) {
     if (d.committed[i].length) {
       const card = d.committed[i].pop();
@@ -154,14 +173,98 @@ function undoCommit() {
   }
 }
 
+// ------------------------------------------------------------ sonar ping ---
+// Arm with the button or P, then click a trench (or Q/W/E) to ping it.
+// The revealed card stays face-up with its SONAR tag; one shift is earned
+// per ping, and the echo is owed to the rival at resolution.
+function armSonar() {
+  const d = state.duel;
+  if (!d || d.phase !== 'commit') return;
+  if (d.sonar.armed) { d.sonar.armed = false; render(); return; }
+  const hidden = d.rivalPlan.lanes.flat().length
+    - d.sonar.revealed.flat().length;
+  if (oxygenNow() < SONAR_COST) {
+    logLine(`◎ Sonar needs ${SONAR_COST}◍ — only ${oxygenNow()}◍ left. Pull a commit back first.`);
+    render();
+    return;
+  }
+  if (!hidden) {
+    logLine('◎ Nothing left face-down to ping.');
+    render();
+    return;
+  }
+  d.sonar.armed = true;
+  d.shiftPick = null;
+  state.selected = null;
+  sfx.select();
+  render();
+}
+
+function pingLane(laneIndex) {
+  const d = state.duel;
+  if (!d || d.phase !== 'commit') return;
+  const result = sonarPing(d.sonar, d.rivalPlan.lanes, laneIndex, oxygenNow());
+  if (!result.ok) {
+    d.sonar.armed = false;
+    logLine(result.reason === 'oxygen'
+      ? `◎ Sonar needs ${SONAR_COST}◍ — only ${oxygenNow()}◍ left.`
+      : `◎ No face-down rival card at ${LANES[laneIndex].name} to ping.`);
+    render();
+    return;
+  }
+  const { card } = result;
+  // Predictions now use the shown card exactly, echo included; any hint
+  // computed before the ping is stale and goes.
+  d.predicted = sonarPredictedTotals(d.predictedBase, d.rivalPlan.lanes, d.sonar, d.pressure);
+  d.hint = null;
+  logLine(`◎ <b>SONAR PING</b> at ${LANES[laneIndex].name}: <b>${card.name}</b>, ${SUITS[card.suit].name} ${card.value} (${card.keyword}). `
+    + `Echo: rival +${result.echo} there. You may shift one committed card.`
+    + (result.glimpse ? ' It is GLIMPSE — the rival draws +1 next round for hearing you.' : ''));
+  sfx.sonar();
+  render();
+}
+
+// Pick one of your committed cards to shift (only with a shift earned).
+function selectShift(laneIndex, cardIndex) {
+  const d = state.duel;
+  if (!d || d.phase !== 'commit' || d.sonar.shifts <= 0) return;
+  const same = d.shiftPick && d.shiftPick.lane === laneIndex && d.shiftPick.index === cardIndex;
+  d.shiftPick = same ? null : { lane: laneIndex, index: cardIndex };
+  d.sonar.armed = false;
+  state.selected = null;
+  sfx.select();
+  render();
+}
+
+function shiftToLane(laneIndex) {
+  const d = state.duel;
+  if (!d || d.phase !== 'commit' || !d.shiftPick) return;
+  const result = sonarShift(d.sonar, d.committed, d.shiftPick.lane, d.shiftPick.index, laneIndex);
+  if (!result.ok) {
+    logLine(result.reason === 'same-trench'
+      ? '◎ That card is already in this trench — pick another trench, or click it again to hold.'
+      : '◎ That shift cannot be made.');
+    render();
+    return;
+  }
+  d.shiftPick = null;
+  d.hint = null;
+  logLine(`◎ <b>Shift:</b> ${result.card.name} slides ${LANES[result.fromLane].name} → ${LANES[result.toLane].name}.`);
+  sfx.shift();
+  render();
+}
+
 function runHint() {
   const d = state.duel;
   if (!d || d.phase !== 'commit') return;
   const read = mostPlayedSuit(d.history);
   const rivalSuit = read ? counterOf(read.suit) : RIVALS[state.rivalIndex].suit;
-  const remaining = d.oxygen - commitCost(d.committed);
-  d.hint = searchHint(d.hand, remaining, d.predicted, d.pressure, rivalSuit,
-    { counterBonus: state.run.counterBonus, damageCap: state.run.damageCap, existing: d.committed });
+  const knownRival = sonarRevealedCards(d.sonar, d.rivalPlan.lanes);
+  d.hint = searchHint(d.hand, oxygenNow(), d.predicted, d.pressure, rivalSuit, {
+    counterBonus: state.run.counterBonus, damageCap: state.run.damageCap,
+    existing: d.committed, knownRival,
+    counterSuits: [rivalSuit, ...knownRival.flat().map((c) => c.suit)],
+  });
   if (d.hint) logLine(`💡 ${d.hint.banner}`);
   sfx.hint();
   render();
@@ -173,8 +276,13 @@ function surface() {
   if (!d || d.phase !== 'commit') return;
   d.phase = 'revealed';
   state.selected = null;
-  const result = resolveRound(d.committed, d.rivalPlan.lanes, d.pressure,
-    { counterBonus: state.run.counterBonus, damageCap: state.run.damageCap, trenchMend: state.run.trenchMend });
+  d.sonar.armed = false;
+  d.shiftPick = null;
+  const result = resolveRound(d.committed, d.rivalPlan.lanes, d.pressure, {
+    counterBonus: state.run.counterBonus, damageCap: state.run.damageCap,
+    trenchMend: state.run.trenchMend,
+    sonarEcho: d.sonar.echo, sonarGlimpseDraw: d.sonar.glimpseDraw,
+  });
   d.lastResult = result;
   state.stats.rounds += 1;
   state.stats.damageDealt += result.damageToRival;
@@ -203,6 +311,11 @@ function surface() {
       logLine(`<b>${lane.lane}</b>: ${lane.player.total}–${lane.rival.total}, dead even. No damage.`);
     }
   }
+  result.lanes.forEach((lane, i) => {
+    if (lane.sonarEcho) {
+      logLine(`◎ <b>SONAR ECHO</b> at ${LANES[i].name}: rival +${lane.sonarEcho} — it heard the ping.`);
+    }
+  });
   for (const cards of d.committed) for (const c of cards) d.history.push(c.suit);
   // Damage numbers land over the trench that dealt them, staggered with
   // the flip-in, big enough to read across the table.
@@ -240,8 +353,12 @@ function nextRound() {
   d.hand.push(...drawn);
   if (d.reshuffled) { logLine('♻ Your discard reshuffles into the deck.'); d.reshuffled = false; }
   const rivalState = { deck: d.rivalDeck, discard: d.rivalDiscard };
-  const rivalDraw = drawCards(rivalState, Math.max(0, 6 - d.rivalHand.length), rng);
+  // A GLIMPSE card you pinged pays the rival a card: it refills one past
+  // its usual six this round.
+  const sonarDraw = result ? result.sonarGlimpseDraw : 0;
+  const rivalDraw = drawCards(rivalState, Math.max(0, 6 + sonarDraw - d.rivalHand.length), rng);
   d.rivalHand.push(...rivalDraw);
+  if (sonarDraw) logLine('◎ Sonar echo: the rival draws +1 for the GLIMPSE card you pinged.');
   d.rivalDeck = rivalState.deck; d.rivalDiscard = rivalState.discard;
   logLine(`— Round ${d.round}: pressure rotates. Oxygen ${oxygenForRound(d.round, state.run.oxygenBonus)}◍.`);
   beginRound();
@@ -289,10 +406,12 @@ const actions = {
   difficulty: (el) => { state.save.difficulty = el.dataset.id; storeSave(state.save); render(); },
   duel: (el) => { const i = Number(el.dataset.index); if (isUnlocked(state.save, i)) startDuel(i); },
   card: (el) => selectCard(Number(el.dataset.index)),
+  committed: (el) => selectShift(Number(el.dataset.lane), Number(el.dataset.index)),
   lane: (el) => commitToLane(Number(el.dataset.index)),
   surface: () => surface(),
   'next-round': () => nextRound(),
   hint: () => runHint(),
+  sonar: () => armSonar(),
   undo: () => undoCommit(),
   concede: () => { if (state.duel) { state.run.life = 0; finishDuel(false); } },
   draft: (el) => {
@@ -335,7 +454,17 @@ root.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if (key === 'escape') { actions.back(); return; }
+  if (key === 'escape') {
+    const d = state.duel;
+    if (state.screen === 'duel' && d && d.phase === 'commit' && (d.sonar.armed || d.shiftPick)) {
+      d.sonar.armed = false;
+      d.shiftPick = null;
+      render();
+      return;
+    }
+    actions.back();
+    return;
+  }
   if (state.screen !== 'duel') {
     if (key === 'enter' && state.screen === 'title') actions.campaign();
     else if (state.screen === 'win' && ['1', '2', '3'].includes(key)) {
@@ -355,6 +484,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (state.duel.phase === 'commit') surface(); else nextRound();
   } else if (key === 'h') runHint();
+  else if (key === 'p') armSonar();
   else if (key === 'u') undoCommit();
 });
 
@@ -414,8 +544,11 @@ function setupShot(kind) {
     render();
     return;
   }
-  // duel (the cover): mid-round, cards committed face-down both sides,
-  // hint banner live, READS YOU up, log naming the last round's trenches.
+  // duel (the cover): the sonar moment. All three trenches are committed
+  // on both sides, a ping has just flipped the Dragonfish face-up at the
+  // Black Smoker, and the shift decision is still open — Sea Spider sits
+  // at the Hadal Floor, Shell breaks Fang. Hint banner live, READS YOU
+  // up, Oxygen honest: 6◍ committed + 1◍ sonar of 9◍, 2◍ left.
   state.run = {
     ...freshRun(), life: 21, maxLife: 36, oxygenBonus: 1,
     boons: ['Pressure Hull', 'Twin Oxygen Tanks'], drafted: ['shell-11', 'glow-11'],
@@ -424,29 +557,33 @@ function setupShot(kind) {
   startDuel(2);
   const d = state.duel;
   const pick = (id) => CARD_BY_ID[id];
-  d.round = 5;
+  d.round = 7;
   d.rivalLife = 17; d.rivalMaxLife = 33;
-  d.pressure = pressureForRound(5);
-  d.oxygen = oxygenForRound(5, 1);
-  d.hand = [pick('fang-8'), pick('shell-9'), pick('current-9'), pick('shell-5'), pick('glow-11'), pick('fang-4')];
-  d.committed = [[pick('glow-6'), pick('glow-3')], [pick('current-5')], []];
-  d.rivalPlan = { lanes: [[pick('shell-8'), pick('shell-3')], [pick('fang-7'), pick('fang-3')], [pick('current-6')]], cost: 7 };
-  d.rivalHand = [...d.rivalPlan.lanes.flat(), pick('shell-6')];
+  d.pressure = pressureForRound(7);
+  d.oxygen = oxygenForRound(7, 1);
+  d.hand = [pick('fang-8'), pick('shell-6'), pick('glow-11'), pick('shell-3'), pick('current-9'), pick('fang-4')];
+  d.committed = [[pick('shell-7')], [pick('shell-8')], [pick('shell-5')]];
+  d.rivalPlan = { lanes: [[pick('glow-9')], [pick('fang-7'), pick('fang-3')], [pick('current-6')]], cost: 6 };
+  d.rivalHand = [...d.rivalPlan.lanes.flat(), pick('glow-6')];
   d.history = ['glow', 'glow', 'fang', 'glow', 'current', 'glow'];
   d.intent = intentLine(d.rivalPlan, 'The Smoker Saint');
   d.reads = readsYouLine(d.history, 'The Smoker Saint');
-  d.predicted = predictRivalTotals(d.rivalPlan, 5.3);
-  d.deck = buildDeck(makeRng(3)).slice(0, 31);
+  d.predictedBase = predictRivalTotals(d.rivalPlan, 5.3);
+  d.predicted = [...d.predictedBase];
+  d.deck = buildDeck(makeRng(3)).slice(0, 30);
   d.discard = buildDeck(makeRng(4)).slice(0, 11);
-  d.rivalDeck = buildDeck(makeRng(5)).slice(0, 28);
+  d.rivalDeck = buildDeck(makeRng(5)).slice(0, 30);
   d.rivalDiscard = buildDeck(makeRng(6)).slice(0, 13);
   d.log = [
     '<b>Lantern Shelf</b>: Atolla Jelly + Flashlight Fish <b>16</b> vs 9 — you take it, <b>7 damage</b>, heal 2.',
     '<b>Black Smoker</b>: 8 vs <b>14</b> (Goblin Shark + Viperfish) — rival takes it, <b>6 damage</b> to you.',
     '<b>Hadal Floor</b>: 11–11, dead even. No damage.',
-    '— Round 5: pressure rotates. Oxygen 8◍.',
+    '— Round 7: pressure rotates. Oxygen 9◍.',
   ];
-  state.stats = { ...freshStats(), rounds: 4, damageDealt: 16, damageTaken: 9 };
+  state.stats = { ...freshStats(), rounds: 6, damageDealt: 16, damageTaken: 9 };
+  // The real ping, through the real rules, then the real hint search on
+  // what the ping showed. Nothing on the cover is staged by hand.
+  pingLane(1);
   runHint();
 }
 

@@ -20,6 +20,16 @@ Lean on Glow cards for a few rounds and it starts bringing Fang,
 because Fang bites Glow. The game says so, right on the screen, in
 the same breath as the telegraph: READS YOU.
 
+Or you can stop guessing. Spend one Oxygen on a sonar ping and a
+face-down rival card flips face-up, rings still travelling out from
+it, and you may shift one of your own committed cards to another
+trench before anything is settled. The ping is not free, though.
+It echoes. The rival gains +1 in the trench you pinged, and if the
+card you exposed is GLIMPSE it draws an extra card next round for
+having heard you. Knowing what is down there is worth something.
+It is not worth everything, and the game makes you price it every
+round.
+
 Then you hit SURFACE! and everything flips at once.
 
 ## What's in it
@@ -44,12 +54,27 @@ Then you hit SURFACE! and everything flips at once.
   is won, MEND heals, GLIMPSE draws, BULWARK holds when outnumbered,
   SWIFT refunds Oxygen. The battle log names each trench result, card
   by card, so a loss reads like an autopsy instead of a shrug.
+- **Sonar ping, the decision the rest of the game hangs on.** Press
+  P, pick a trench, pay 1 Oxygen: one face-down rival card turns
+  face-up with a SONAR tag and its rings, and you earn one shift —
+  click a card you already committed, then the trench it should
+  have been in. The banner names what you found and, when one of
+  your committed cards counters it from the wrong trench, says so.
+  Against that sits the echo: rival +1 in the pinged trench when
+  the round settles, named SONAR ECHO in the breakdown and the log,
+  and a pinged GLIMPSE card pays the rival an extra draw. Ping
+  twice and both echoes stand. The Oxygen pool is shared, so a
+  ping is also a card you did not commit.
 - **A hint search, not a hint button that guesses.** Press H and the
   game evaluates every placement of your hand across the three
   trenches within your Oxygen — 4,096 lines — against what the
   rival's telegraphed intent predicts. The best line gets named in a
   banner with projected scores, and the cards it wants wear HINT and
-  COUNTER badges in your hand.
+  COUNTER badges in your hand. Ping first and the search stops
+  guessing at the trench you opened: the revealed card enters the
+  maths at its exact score, counter bonuses against its suit count
+  for real, and the echo is added to the rival's side before the
+  best line is chosen.
 - **A campaign of four named leviathans, down a ladder you can read.**
   I Shallows, 200 metres: Vex, the Lantern Widow, 24 Life, 45% skill.
   II Twilight, 2,400 metres: Old Brineback. III Midnight, 4,800
@@ -75,7 +100,8 @@ Then you hit SURFACE! and everything flips at once.
   in the Water, Hadal Lungs — because Hadal is next and the game
   knows it.
 - **The table manners you'd expect.** Undo a commit, full keyboard
-  play (1–6 select, Q/W/E trench, Enter to SURFACE, H hint, U undo),
+  play (1–6 select, Q/W/E trench, P sonar, Enter to SURFACE, H hint,
+  U undo),
   deck and discard counts on both sides, synthesized sonar-and-splash
   sound with a mute toggle, and win and loss screens that show the
   whole bill — a loss names the final round trench by trench, the
@@ -89,14 +115,18 @@ Then you hit SURFACE! and everything flips at once.
 ## How the numbers stay honest
 
 The rules live in `game/src/engine.js` as pure functions — trench
-scoring, combos, pressure, keywords, resolution — with the rival in
-`ai.js` and the search in `hint.js`. `node test/engine.test.mjs`
-imports those same files and checks the counter math, every combo,
-the hint picking the winning trench, the campaign ramp rising
-monotonically, draft offers always carrying a royal and leaning
-toward the counter suit, a drafted card actually shuffling into the
-next deck, every legendary boon applying, and all 48 cards being
-unique. Twenty-three checks, a fraction of a second.
+scoring, combos, pressure, keywords, resolution, the sonar ping and
+its shift — with the rival in `ai.js` and the search in `hint.js`.
+`node test/engine.test.mjs` imports those same files and checks the
+counter math, every combo, the hint picking the winning trench, a
+ping costing its Oxygen and never showing the same card twice, the
+shift moving one card once, the echo and the GLIMPSE draw landing
+in resolution, the hint maths using a revealed card exactly, the
+campaign ramp rising monotonically, draft offers always carrying a
+royal and leaning toward the counter suit, a drafted card actually
+shuffling into the next deck, every legendary boon applying, and
+all 48 cards being unique. Twenty-nine checks, a fraction of a
+second.
 
 ## Playing it
 

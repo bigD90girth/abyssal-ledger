@@ -1,17 +1,19 @@
 // ABYSSAL LEDGER logic tests — run: node test/engine.test.mjs
 // Asserts the counter wheel, every combo, keyword resolution, hint search
-// picking the winning trench, campaign ramp monotonicity, the card draft
-// and legendary boons between duels, and the 48-card codex. Exits non-zero
-// on the first failure.
+// picking the winning trench, the sonar ping (cost, reveal, shift, echo
+// and GLIMPSE counterplay, hint maths on revealed cards), campaign ramp
+// monotonicity, the card draft and legendary boons between duels, and the
+// 48-card codex. Exits non-zero on the first failure.
 
 import assert from 'node:assert/strict';
 import { CARDS, CARD_BY_ID, SUIT_ORDER, counters, counterOf } from '../game/src/cards.js';
 import {
-  buildDeck, buildDeckFromIds, commitCost, drawCards, makeRng, oxygenForRound,
-  pressureForRound, resolveRound, scoreLane,
+  buildDeck, buildDeckFromIds, commitCost, drawCards, freshSonar, makeRng,
+  oxygenForRound, oxygenLeft, pressureForRound, resolveRound, scoreLane,
+  sonarPing, sonarRevealedCards, sonarShift,
 } from '../game/src/engine.js';
 import { intentLine, mostPlayedSuit, planRivalCommit, predictRivalTotals, readsYouLine } from '../game/src/ai.js';
-import { searchHint } from '../game/src/hint.js';
+import { searchHint, sonarPredictedTotals } from '../game/src/hint.js';
 import {
   BOONS, LEGENDARY_BOONS, RIVALS, boonTierForRival, deckComposition,
   draftBoons, draftOffers, freshRun, rarityOf, rivalStats, starsForWin,
@@ -179,6 +181,122 @@ check('hint accounts for already-committed cards in projections', () => {
   // Combined: values 16 + School trio 4 + pressure 3 = 23 vs predicted 13.
   assert.equal(hint.projected[0].mine, 23);
   assert.match(hint.banner, /23 vs predicted 13/);
+});
+
+// ---- sonar ping -----------------------------------------------------------------
+check('sonar ping: 1 Oxygen flips one face-down card, never the same twice', () => {
+  const rival = [[card('fang-7'), card('fang-3')], [], [card('glow-1')]];
+  const sonar = freshSonar();
+  const first = sonarPing(sonar, rival, 0, 3);
+  assert.ok(first.ok);
+  assert.equal(first.card.id, 'fang-7');
+  assert.equal(sonar.spent, 1);
+  assert.equal(sonar.echo[0], 1);
+  assert.equal(sonar.shifts, 1);
+  assert.deepEqual(sonarRevealedCards(sonar, rival)[0].map((c) => c.id), ['fang-7']);
+  // A second ping in the same trench shows the next card, not a repeat.
+  const second = sonarPing(sonar, rival, 0, 2);
+  assert.equal(second.card.id, 'fang-3');
+  assert.equal(sonar.spent, 2);
+  assert.equal(sonar.echo[0], 2);
+  // Empty trench and a dry Oxygen pool are refused free of charge.
+  assert.deepEqual(sonarPing(sonar, rival, 1, 2), { ok: false, reason: 'empty' });
+  assert.deepEqual(sonarPing(sonar, rival, 2, 0), { ok: false, reason: 'oxygen' });
+  assert.equal(sonar.spent, 2, 'refused pings cost nothing');
+  // A fresh round's sonar shares no state with the last.
+  const fresh = freshSonar();
+  assert.deepEqual(fresh.revealed, [[], [], []]);
+  assert.equal(fresh.spent + fresh.shifts + fresh.glimpseDraw, 0);
+});
+
+check('sonar oxygen accounting: pool minus commits minus pings', () => {
+  const committed = [[card('shell-7')], [card('shell-8')], [card('shell-5')]]; // 2+2+2
+  assert.equal(commitCost(committed), 6);
+  assert.equal(oxygenLeft(9, committed, 0), 3);
+  assert.equal(oxygenLeft(9, committed, 1), 2, 'one ping spent');
+  assert.equal(oxygenLeft(9, committed, 3), 0);
+});
+
+check('sonar shift: moves one committed card, one shift per ping', () => {
+  const sonar = freshSonar();
+  const committed = [[card('shell-7')], [card('shell-8')], [card('shell-5')]];
+  assert.equal(sonarShift(sonar, committed, 2, 0, 1).ok, false, 'no shift before a ping');
+  sonar.shifts = 1;
+  assert.equal(sonarShift(sonar, committed, 2, 0, 2).reason, 'same-trench');
+  assert.equal(sonarShift(sonar, committed, 2, 4, 1).reason, 'no-card');
+  assert.equal(sonar.shifts, 1, 'refused shifts are not spent');
+  const moved = sonarShift(sonar, committed, 2, 0, 1);
+  assert.ok(moved.ok);
+  assert.equal(moved.card.id, 'shell-5');
+  assert.deepEqual(committed[2], []);
+  assert.deepEqual(committed[1].map((c) => c.id), ['shell-8', 'shell-5']);
+  assert.equal(sonar.shifts, 0);
+  assert.equal(sonarShift(sonar, committed, 0, 0, 1).ok, false, 'shift is spent');
+});
+
+check('sonar counterplay: echo +1 in resolution, pinged GLIMPSE draws', () => {
+  const mine = [[], [card('shell-8')], []];
+  const theirs = [[], [card('fang-7'), card('fang-3')], []];
+  const pressure = ['shell', 'fang', 'glow'];
+  const plain = resolveRound(mine, theirs, pressure);
+  const echoed = resolveRound(mine, theirs, pressure, { sonarEcho: [0, 1, 0] });
+  assert.equal(echoed.lanes[1].rival.total, plain.lanes[1].rival.total + 1);
+  assert.equal(echoed.lanes[1].rival.parts.find((p) => p.label === 'SONAR ECHO').amount, 1);
+  assert.equal(echoed.sonarEcho, 1);
+  assert.equal(echoed.lanes[0].sonarEcho, 0);
+  // Pinging a GLIMPSE card earns the rival an extra draw next round.
+  const sonar = freshSonar();
+  const ping = sonarPing(sonar, [[card('glow-1')], [], []], 0, 2);
+  assert.ok(ping.ok && ping.glimpse);
+  assert.equal(sonar.glimpseDraw, 1);
+  const result = resolveRound([[], [], []], [[card('glow-1')], [], []],
+    pressure, { sonarGlimpseDraw: sonar.glimpseDraw });
+  assert.equal(result.sonarGlimpseDraw, 1);
+  assert.equal(result.glimpseRival, 2, 'its own GLIMPSE plus the sonar draw');
+});
+
+check('hint prediction uses sonar cards exactly, echo included', () => {
+  const rival = [[card('glow-9')], [card('fang-7'), card('fang-3')], [card('current-6')]];
+  const pressure = pressureForRound(7); // shell / fang / glow
+  const base = predictRivalTotals({ lanes: rival }, 5.3);
+  assert.deepEqual(base, [5, 13, 5]);
+  const sonar = freshSonar();
+  sonarPing(sonar, rival, 1, 3);
+  // Dragonfish scores 5 + pressure 1 exactly; the hidden card is still
+  // estimated at the telegraph rate, and the echo adds its +1.
+  assert.deepEqual(sonarPredictedTotals(base, rival, sonar, pressure), [5, 14, 5]);
+  // Ping the last hidden card of a trench and the prediction is exact:
+  // Pelican Eel 5, no pressure, plus the echo.
+  sonarPing(sonar, rival, 2, 2);
+  assert.equal(sonarPredictedTotals(base, rival, sonar, pressure)[2], 6);
+});
+
+check('hint counter bonus counts against the revealed suit (cover line)', () => {
+  // The exact cover position: Shell committed everywhere, Dragonfish
+  // pinged at the Black Smoker, 2 Oxygen left. The search must find the
+  // Tube Worm Colony line and name the sonar card in its banner.
+  const committed = [[card('shell-7')], [card('shell-8')], [card('shell-5')]];
+  const rival = [[card('glow-9')], [card('fang-7'), card('fang-3')], [card('current-6')]];
+  const pressure = pressureForRound(7);
+  const sonar = freshSonar();
+  sonarPing(sonar, rival, 1, oxygenLeft(9, committed, 0));
+  const predicted = sonarPredictedTotals(
+    predictRivalTotals({ lanes: rival }, 5.3), rival, sonar, pressure);
+  const hand = [card('fang-8'), card('shell-6'), card('glow-11'),
+    card('shell-3'), card('current-9'), card('fang-4')];
+  const hint = searchHint(hand, oxygenLeft(9, committed, sonar.spent),
+    predicted, pressure, 'fang', {
+      existing: committed,
+      knownRival: sonarRevealedCards(sonar, rival),
+      counterSuits: ['fang'],
+    });
+  assert.equal(hint.focusLane, 1, `banner: ${hint.banner}`);
+  assert.match(hint.banner, /Tube Worm Colony → Black Smoker/);
+  assert.match(hint.banner, /counter ×2 \+4/);
+  assert.match(hint.banner, /17 vs predicted 14, you take it\. Sonar: Dragonfish\./);
+  assert.ok(hint.hintCardIndexes.has(1), 'Tube Worm Colony badged HINT');
+  assert.ok(hint.counterIndexes.has(1) && hint.counterIndexes.has(3),
+    'both Shell cards badged COUNTER against the revealed Fang');
 });
 
 // ---- campaign -------------------------------------------------------------------

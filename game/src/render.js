@@ -5,7 +5,7 @@
 // string builders; main.js owns state and input.
 
 import { CARDS, SUITS, SUIT_ORDER, KEYWORDS, creatureSvg, counters } from './cards.js';
-import { LANES, COMBO_PANEL, scoreLane } from './engine.js';
+import { LANES, COMBO_PANEL, freshSonar, scoreLane, sonarRevealedCards } from './engine.js';
 import { RIVALS, DIFFICULTIES, deckComposition, rarityOf, rivalStats, isUnlocked } from './campaign.js';
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -93,11 +93,16 @@ export function cardHtml(card, opts = {}) {
   const badges = [
     opts.hint ? '<span class="badge hint-badge">HINT</span>' : '',
     opts.counter ? '<span class="badge counter-badge">COUNTER</span>' : '',
+    opts.sonar ? '<span class="badge sonar-badge">◎ SONAR</span>' : '',
     card.royal ? '<span class="badge royal-badge">ROYAL</span>' : '',
   ].join('');
-  return `<div class="card ${opts.cls || ''} ${card.royal ? 'royal' : ''} ${opts.selected ? 'selected' : ''} ${opts.dim ? 'dim' : ''}"
-    style="--suit:${s.color};--deep:${s.deep}${opts.delay ? `;animation-delay:${opts.delay}ms` : ''}" ${opts.action ? `data-action="${opts.action}" data-index="${opts.index}"` : ''}
+  // A pinged card keeps its rings: three concentric circles breathing
+  // out from the card the sonar flipped, readable across the table.
+  const rings = opts.sonar ? '<span class="ping-rings" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
+  return `<div class="card ${opts.cls || ''} ${card.royal ? 'royal' : ''} ${opts.selected ? 'selected' : ''} ${opts.dim ? 'dim' : ''} ${opts.sonar ? 'sonar-revealed' : ''}"
+    style="--suit:${s.color};--deep:${s.deep}${opts.delay ? `;animation-delay:${opts.delay}ms` : ''}" ${opts.action ? `data-action="${opts.action}" data-index="${opts.index}"${opts.lane !== undefined ? ` data-lane="${opts.lane}"` : ''}` : ''}
     title="${esc(card.name)} — ${s.name} ${card.value}, cost ${card.cost} Oxygen. ${kw.name}: ${kw.text}">
+    ${rings}
     <div class="card-top"><span class="card-value">${card.value}</span>
       <span class="card-suit">${s.glyph} ${s.name}</span>
       <span class="card-cost" title="Oxygen cost">${card.cost}◍</span></div>
@@ -151,10 +156,11 @@ export function titleHtml(state) {
   }).join('');
   return `${topBar(state)}<section class="title-screen">
     <div class="title-left">
-      <div class="title-kicker">48 ILLUSTRATED DEEP-SEA CARDS · CARD DRAFT · LEGENDARY BOONS</div>
+      <div class="title-kicker">SONAR PING · 48 DEEP-SEA CARDS · DRAFT · LEGENDARY BOONS</div>
       <h1 class="logo">ABYSSAL<br><span>LEDGER</span></h1>
-      <p class="tagline">Commit face-down in three trenches. Read the rival that reads you back.
-      Then <b>SURFACE!</b> — counter wheel, combos and trench pressure settle every debt.</p>
+      <p class="tagline">Commit face-down in three trenches. Spend Oxygen on a <b>sonar ping</b> to flip
+      one rival card and shift your line — but the echo answers back. Read the rival that reads you,
+      then <b>SURFACE!</b></p>
       <div class="title-btns">
         <button class="big-btn primary" data-action="campaign">▶ Descend — Campaign</button>
         <button class="big-btn" data-action="duel" data-index="${state.nextRival}">Quick duel</button>
@@ -162,11 +168,12 @@ export function titleHtml(state) {
       </div>
       <div class="diff-row"><span>Difficulty</span>${Object.values(DIFFICULTIES).map((d) =>
         `<button class="diff ${state.save.difficulty === d.id ? 'on' : ''}" data-action="difficulty" data-id="${d.id}">${d.name}</button>`).join('')}
-        <span class="keys-hint">Keys: 1–6 select · Q/W/E trench · Enter SURFACE · H hint · U undo</span></div>
+        <span class="keys-hint">Keys: 1–6 select · Q/W/E trench · P sonar · Enter SURFACE · H hint · U undo</span></div>
       <div class="feature-chips">
-        <span><b>3 trenches</b> face-down</span><span><b>Combos</b> School · Run · Royal Pair</span>
-        <span><b>Pressure</b> rotates each round</span><span><b>Hint search</b> 4,096 lines</span>
-        <span><b>Draft 1 of 3</b> cards between duels</span><span><b>Legendary boons</b> at 4,800 m</span>
+        <span><b>Sonar ping</b> flip a face-down card, then shift</span>
+        <span><b>Combos</b> School · Run · Royal Pair</span><span><b>Pressure</b> rotates each round</span>
+        <span><b>Hint search</b> 4,096 lines</span><span><b>Draft 1 of 3</b> cards between duels</span>
+        <span><b>Legendary boons</b> at 4,800 m</span>
       </div>
     </div>
     <div class="title-right"><div class="fan">${fanHtml}</div>
@@ -239,7 +246,12 @@ export function howtoHtml(state) {
         <b>Oxygen ◍</b>. Click a card (or press 1–6), then click a trench (Q / W / E) to commit it
         face-down. Total cost cannot pass your Oxygen. <b>U</b> undoes the last commit.</p>
         <h3>2 · Read the rival</h3><p>Its intent is telegraphed — how many cards, which trench is
-        heaviest — and it <b>READS YOU</b>: commit one suit often and it brings that suit's counter.</p></div>
+        heaviest — and it <b>READS YOU</b>: commit one suit often and it brings that suit's counter.</p>
+        <h3>Sonar ping</h3><p>Press <b>P</b> (or the Sonar button), then click a trench: for
+        <b>1◍</b> one face-down rival card there flips face-up, and you may <b>shift</b> one of your
+        committed cards to another trench. The catch is the echo — the rival gains <b>+1</b> in the
+        pinged trench, and if the card you exposed is GLIMPSE it draws +1 next round. Knowing is
+        worth something. It is not worth everything.</p></div>
       <div class="panel"><h3>3 · SURFACE!</h3><p>Press the big button (Enter). Cards flip, trench totals
         count values, counter +2s, combos and pressure. The trench winner deals the difference as
         damage (cap 8). Draw both Life totals to zero to win the duel.</p>
@@ -247,7 +259,9 @@ export function howtoHtml(state) {
       <div class="panel"><h3>Keywords</h3>${Object.values(KEYWORDS).map((k) =>
         `<p><b style="color:${k.color}">${k.name}</b> — ${k.text}</p>`).join('')}
         <h3>Hint search</h3><p>Press <b>H</b>: every placement of your hand is evaluated against the
-        predicted rival, the best line is named in a banner and badged HINT / COUNTER on your cards.</p></div>
+        predicted rival, the best line is named in a banner and badged HINT / COUNTER on your cards.
+        Ping first and the search uses the card you actually saw — exact score, real counter bonus,
+        echo counted — instead of guessing at it.</p></div>
     </div>
     <div class="howto-foot">${wheelHtml(150)}
       <div><p><b>Campaign:</b> four named leviathans down the descent ladder — I Shallows 200 m to IV Hadal
@@ -349,44 +363,111 @@ function laneHtml(state, i) {
   const pressureSuit = d.pressure[i];
   const ps = SUITS[pressureSuit];
   const revealed = d.phase === 'revealed';
+  const sonar = d.sonar || freshSonar();
   const rivalCards = d.rivalPlan.lanes[i];
   const myCards = d.committed[i];
   const result = revealed && d.lastResult ? d.lastResult.lanes[i] : null;
-  const myScore = scoreLane(myCards, revealed ? rivalCards : [], pressureSuit, { counterBonus: state.run.counterBonus });
-  const rivalScore = revealed ? scoreLane(rivalCards, myCards, pressureSuit, {}) : null;
+  const knownRival = sonarRevealedCards(sonar, d.rivalPlan.lanes)[i];
+  // Before SURFACE your total already counts counter bonuses against any
+  // card sonar has shown here — that information was paid for.
+  const myScore = scoreLane(myCards, revealed ? rivalCards : knownRival, pressureSuit, { counterBonus: state.run.counterBonus });
+  const rivalScore = revealed && d.lastResult ? d.lastResult.lanes[i].rival
+    : revealed ? scoreLane(rivalCards, myCards, pressureSuit, {}) : null;
   const predicted = d.predicted ? d.predicted[i] : 0;
+  const pingedHere = sonar.lastPing && sonar.lastPing.lane === i ? sonar.lastPing.card : null;
   // Reveal flips stagger trench by trench, card by card, rival side first.
-  const mini = (c, cls, delay) => cardHtml(c, { cls: `mini ${cls}`, delay });
+  // A sonar card is already face-up before that, rings and tag showing.
+  const mini = (c, cls, delay, extra = {}) =>
+    cardHtml(c, { ...extra, cls: `mini ${cls} ${extra.cls || ''}`, delay });
   const rivalRow = rivalCards.length
-    ? rivalCards.map((c, k) => revealed ? mini(c, 'flip-in', i * 260 + k * 110) : cardBackHtml('mini')).join('')
+    ? rivalCards.map((c, k) => {
+      const shown = sonar.revealed[i].includes(k);
+      if (revealed) return mini(c, 'flip-in', i * 260 + k * 110, { sonar: shown });
+      return shown ? mini(c, '', 0, { sonar: true }) : cardBackHtml('mini');
+    }).join('')
     : '<div class="lane-empty">no rival cards</div>';
+  const shiftable = !revealed && sonar.shifts > 0;
   const myRow = myCards.length
-    ? myCards.map((c, k) => mini(c, revealed ? 'flip-in' : '', revealed ? i * 260 + 140 + k * 110 : 0)).join('')
+    ? myCards.map((c, k) => mini(c, revealed ? 'flip-in' : '', revealed ? i * 260 + 140 + k * 110 : 0, {
+      action: shiftable ? 'committed' : undefined, lane: i, index: k,
+      selected: !!(d.shiftPick && d.shiftPick.lane === i && d.shiftPick.index === k),
+      cls: shiftable ? 'shiftable' : '',
+    })).join('')
     : '<div class="lane-empty">commit here — click trench or press ' + 'QWE'[i] + '</div>';
   const breakdown = (score) => score.parts.map((p) => `${p.label} ${p.amount}`).join(' + ') || '—';
   const verdict = result
     ? (result.winner === 'player' ? `<span class="win-text">YOU TAKE IT · ${result.damage} dmg</span>`
       : result.winner === 'rival' ? `<span class="lose-text">RIVAL TAKES IT · ${result.damage} dmg</span>`
       : '<span class="draw-text">DEAD EVEN</span>')
-    : `<span class="pred-text">predicted rival ≈ ${predicted}</span>`;
-  return `<div class="lane ${state.selected !== null && !revealed ? 'targetable' : ''} ${result ? 'lane-' + result.winner : ''}"
+    : pingedHere
+      ? `<span class="sonar-text">◎ SONAR · echo +${sonar.echo[i]}</span>`
+      : `<span class="pred-text">predicted rival ≈ ${predicted}</span>`;
+  const targetable = !revealed && (state.selected !== null || sonar.armed || d.shiftPick);
+  return `<div class="lane ${targetable ? 'targetable' : ''} ${sonar.armed && !revealed ? 'sonar-target' : ''} ${result ? 'lane-' + result.winner : ''}"
       data-action="lane" data-index="${i}" style="--pop-delay:${i * 260 + 380}ms">
     ${laneSceneHtml(i)}
     <div class="lane-head"><div><b>${lane.name}</b><small>${lane.depth} · trench ${'QWE'[i]}</small></div>
       <div class="pressure" style="--suit:${ps.color}" title="Pressure: ${ps.name} cards gain +1 here this round">
         PRESSURE ${ps.glyph} ${ps.name} +1</div></div>
     <div class="lane-row rival-row-cards">${rivalRow}</div>
-    <div class="lane-vs"><span class="vs-rival">${revealed ? rivalScore.total : '?'}</span>
+    <div class="lane-vs"><span class="vs-rival">${revealed ? rivalScore.total : pingedHere ? '≈' + predicted : '?'}</span>
       <span class="vs-mid ${result ? 'verdict-pop' : ''}">${verdict}</span><span class="vs-mine">${myCards.length ? myScore.total : 0}</span></div>
     <div class="lane-row my-row-cards">${myRow}</div>
     <div class="lane-break">${myCards.length ? 'you: ' + breakdown(myScore) : 'your trench total appears here'}${revealed && rivalCards.length ? '<br>rival: ' + breakdown(rivalScore) : ''}</div>
   </div>`;
 }
 
+// The sonar banner: what the ping showed, the shift decision it opened,
+// and what the echo costs. Idle, it teaches the mechanic instead.
+function sonarBannerHtml(state) {
+  const d = state.duel;
+  const sonar = d.sonar || freshSonar();
+  if (d.phase === 'revealed') {
+    return `<div class="sonar-banner">${sonar.lastPing
+      ? `◎ SONAR showed <b>${esc(sonar.lastPing.card.name)}</b> at ${LANES[sonar.lastPing.lane].name} — the echo is counted in the rival total.`
+      : '◎ <b>SONAR PING</b> — next round, 1◍ flips a face-down rival card and earns a shift. The echo gives the rival +1 there.'}</div>`;
+  }
+  if (sonar.armed) {
+    return `<div class="sonar-banner armed">◎ <b>SONAR ARMED</b> — click a trench (Q/W/E) to ping it for 1◍. `
+      + `One rival card flips face-up, you earn a shift, the rival gains +1 echo there.</div>`;
+  }
+  if (sonar.lastPing && sonar.shifts > 0) {
+    const { card, lane } = sonar.lastPing;
+    // Name the best shift on the table: a committed card whose suit
+    // counters the revealed card, taken from the trench that needs it
+    // least. No such card, no invented advice.
+    let suggestion = null;
+    d.committed.forEach((cards, from) => {
+      if (from === lane) return;
+      const need = scoreLane(cards, [], d.pressure[from]).total - (d.predicted ? d.predicted[from] : 0);
+      cards.forEach((c) => {
+        if (counters(c.suit, card.suit) && (!suggestion || need < suggestion.need)) {
+          suggestion = { card: c, from, need };
+        }
+      });
+    });
+    const decision = suggestion
+      ? `Shift <b>${esc(suggestion.card.name)}</b> in from ${LANES[suggestion.from].name} — ${SUITS[suggestion.card.suit].name} breaks ${SUITS[card.suit].name} — or hold.`
+      : 'Shift one of your committed cards — click it, then a trench — or hold.';
+    return `<div class="sonar-banner on">◎ <b>SONAR:</b> ${esc(card.name)}, ${SUITS[card.suit].name} ${card.value}, at ${LANES[lane].name}. `
+      + `${decision} Echo: rival +${sonar.echo[lane]} here.</div>`;
+  }
+  if (sonar.lastPing) {
+    const { card, lane } = sonar.lastPing;
+    return `<div class="sonar-banner on">◎ <b>SONAR</b> showed ${esc(card.name)} (${SUITS[card.suit].name} ${card.value}) at ${LANES[lane].name}. `
+      + `Shift spent. Echo +${sonar.echo[lane]} stands.</div>`;
+  }
+  return `<div class="sonar-banner">◎ <b>SONAR PING</b> <kbd>P</kbd> — spend 1◍ to flip a face-down rival card, `
+    + `then shift one committed card. The echo gives the rival +1 in that trench.</div>`;
+}
+
 export function duelHtml(state) {
   const d = state.duel;
   const rival = RIVALS[state.rivalIndex];
-  const spent = d.committed.flat().reduce((s, c) => s + c.cost, 0);
+  const sonar = d.sonar || freshSonar();
+  const commitSpent = d.committed.flat().reduce((s, c) => s + c.cost, 0);
+  const spent = commitSpent + sonar.spent;
+  const oxygenLeftNow = d.oxygen - spent;
   const hint = d.hint;
   const handHtml = d.hand.map((c, i) => cardHtml(c, {
     cls: 'hand-card', action: 'card', index: i, key: String(i + 1),
@@ -395,7 +476,7 @@ export function duelHtml(state) {
     hint: hint && hint.hintCardIndexes.has(i),
     counter: hint && hint.counterIndexes.has(i),
   })).join('');
-  const logHtml = d.log.slice(-7).map((line) => `<div class="log-line">${line}</div>`).join('');
+  const logHtml = d.log.slice(-5).map((line) => `<div class="log-line">${line}</div>`).join('');
   const floaters = (d.floaters || []).map((f) =>
     `<div class="floater ${f.cls}" style="left:${f.x}%;top:${f.y}%;animation-delay:${f.delay || 0}ms">${f.text}</div>`).join('');
   return `${topBar(state)}<main class="duel">
@@ -414,18 +495,19 @@ export function duelHtml(state) {
           <div class="player-meta"><b>YOU — keeper of the shallow ledger</b>
             <small>deck ${d.deck.length} · discard ${d.discard.length} · round ${d.round} · drafted ${state.run.drafted.length} · boons ${state.run.boons.length}</small></div>
           ${lifeBar(state.run.life, state.run.maxLife, 'player-life')}
-          <div class="oxygen" title="Oxygen: your commit budget this round">◍ Oxygen <b>${d.oxygen - spent}</b><small>/${d.oxygen} left</small>
-            <span class="oxygen-pips">${'●'.repeat(Math.max(0, d.oxygen - spent))}${'○'.repeat(Math.min(spent, d.oxygen))}</span></div>
+          <div class="oxygen" title="Oxygen: commits and sonar pings both draw on this pool">◍ Oxygen <b>${oxygenLeftNow}</b><small>/${d.oxygen} left${sonar.spent ? ` · sonar −${sonar.spent}◍` : ''}</small>
+            <span class="oxygen-pips">${'●'.repeat(Math.max(0, oxygenLeftNow))}${'○'.repeat(Math.min(spent, d.oxygen))}</span></div>
         </div>
         <div class="hand">${handHtml || '<div class="lane-empty">hand empty — SURFACE to draw</div>'}</div>
       </div>
       ${floaters}
     </section>
     <aside class="sidebar">
-      <div class="wheel-combo">${wheelHtml(134)}
+      <div class="wheel-combo">${wheelHtml(118)}
         <div class="combo-panel"><h3>COMBOS</h3>
           ${COMBO_PANEL.map((c) => `<div class="combo-row"><b>${c.name}</b><span>${c.text}</span></div>`).join('')}
         </div></div>
+      ${sonarBannerHtml(state)}
       <div class="hint-banner ${hint ? 'on' : ''}">${hint
         ? `💡 ${esc(hint.banner)}<div class="hint-proj">${esc(hint.projectedLine)} · cost ${hint.cost}◍</div>`
         : '💡 Press <b>H</b> for hint search — every placement of your hand, evaluated against the predicted rival.'}</div>
@@ -434,11 +516,12 @@ export function duelHtml(state) {
         : `<button class="surface-btn" data-action="surface">SURFACE!<small>reveal all trenches · Enter</small></button>`}
       <div class="side-btns">
         <button data-action="hint">💡 Hint <kbd>H</kbd></button>
-        <button data-action="undo">↩ Undo commit <kbd>U</kbd></button>
+        <button data-action="sonar" class="sonar-btn ${sonar.armed ? 'armed' : ''}">◎ Sonar <kbd>P</kbd></button>
+        <button data-action="undo">↩ Undo <kbd>U</kbd></button>
         <button data-action="concede">Concede</button>
       </div>
       <div class="log-panel"><h3>BATTLE LOG</h3>${logHtml}</div>
-      <div class="keys-line">1–6 select card · Q/W/E commit to trench · Enter SURFACE · H hint · U undo · Esc back</div>
+      <div class="keys-line">1–6 select · Q/W/E trench · P sonar · H hint · U undo · Enter SURFACE</div>
     </aside>
   </main>`;
 }

@@ -60,6 +60,10 @@ export const sfx = {
   commit: () => { tone(330, 0.12, 'triangle', 0.1, 220); noiseBurst(0.1, 0.04); },
   undo: () => tone(440, 0.1, 'triangle', 0.07, 300),
   hint: () => { tone(880, 0.14, 'sine', 0.07); tone(1318, 0.18, 'sine', 0.06, null, 0.09); },
+  // The ping itself, then its echo coming back lower and later — the
+  // rival heard that, and the sound says so.
+  sonar: () => { tone(1568, 0.5, 'sine', 0.09, 1175); tone(784, 0.42, 'sine', 0.045, 659, 0.34); },
+  shift: () => { tone(392, 0.16, 'triangle', 0.08, 587); noiseBurst(0.12, 0.03); },
   surface: () => { noiseBurst(0.4, 0.12); tone(196, 0.4, 'sine', 0.1, 392); },
   flip: (i = 0) => tone(520 + i * 90, 0.1, 'triangle', 0.08, 760 + i * 90, i * 0.07),
   hit: () => { tone(140, 0.24, 'sawtooth', 0.09, 70); noiseBurst(0.18, 0.08); },

@@ -134,21 +134,97 @@ export function scoreLane(cards, opposing, pressureSuit, opts = {}) {
 }
 
 export const COMBO_PANEL = [
-  { name: 'School', text: '2+ same suit in a trench: +2 (3+: +4)' },
+  { name: 'School', text: '2+ same suit: +2 (3+: +4)' },
   { name: 'Run', text: '3 consecutive values: +3' },
-  { name: 'Royal Pair', text: '2 gold royals together: +4' },
-  { name: 'Pressure', text: 'favoured suit in its trench: +1 each' },
-  { name: 'Counter', text: 'suit beats the suit opposite: +2 each' },
+  { name: 'Royal Pair', text: '2 gold royals: +4' },
+  { name: 'Pressure', text: 'favoured suit here: +1 each' },
+  { name: 'Counter', text: 'beats suit opposite: +2 each' },
 ];
+
+// ---------------------------------------------------------------- sonar ---
+// SONAR PING, the signature decision: spend 1 Oxygen to flip one face-down
+// rival card face-up, then optionally shift one of your committed cards to
+// another trench. It is never free information — the ping echoes, so the
+// rival gains +1 in the pinged trench at resolution (SONAR ECHO), and if
+// the card you exposed is GLIMPSE the rival also draws +1 next round.
+export const SONAR_COST = 1;
+export const SONAR_ECHO = 1;
+
+export function freshSonar() {
+  return {
+    armed: false, spent: 0,
+    revealed: [[], [], []], // rival card indexes shown per trench
+    echo: [0, 0, 0],        // rival +1s owed per trench at resolution
+    shifts: 0,              // trench shifts earned, one per ping
+    glimpseDraw: 0,         // rival +1 draws next round (pinged GLIMPSE)
+    lastPing: null,         // { lane, index, card } of the latest ping
+  };
+}
+
+// Oxygen still yours to spend: the pool minus commits minus sonar pings.
+// Every commit check, hint budget and hand-dimming read goes through here.
+export function oxygenLeft(oxygen, committed, sonarSpent = 0) {
+  return oxygen - commitCost(committed) - sonarSpent;
+}
+
+export function isSonarRevealed(sonar, lane, index) {
+  return !!sonar && sonar.revealed[lane].includes(index);
+}
+
+// The rival cards sonar has actually shown, per trench — the only hidden
+// information the hint search is allowed to use exactly.
+export function sonarRevealedCards(sonar, rivalLanes) {
+  if (!sonar) return [[], [], []];
+  return rivalLanes.map((cards, i) =>
+    sonar.revealed[i].map((index) => cards[index]).filter(Boolean));
+}
+
+// Ping one trench: flips its first still-hidden rival card. Mutates the
+// sonar state only on success, so a refused ping costs nothing.
+export function sonarPing(sonar, rivalLanes, lane, oxygenAvailable) {
+  if (!rivalLanes[lane]) return { ok: false, reason: 'lane' };
+  if (oxygenAvailable < SONAR_COST) return { ok: false, reason: 'oxygen' };
+  const index = rivalLanes[lane].findIndex((_, k) => !isSonarRevealed(sonar, lane, k));
+  if (index < 0) return { ok: false, reason: 'empty' };
+  const card = rivalLanes[lane][index];
+  sonar.spent += SONAR_COST;
+  sonar.revealed[lane].push(index);
+  sonar.echo[lane] += SONAR_ECHO;
+  sonar.shifts += 1;
+  sonar.armed = false;
+  const glimpse = card.keyword === 'GLIMPSE';
+  if (glimpse) sonar.glimpseDraw += 1;
+  sonar.lastPing = { lane, index, card };
+  return { ok: true, card, lane, index, echo: SONAR_ECHO, glimpse };
+}
+
+// Spend one earned shift: move one committed card to another trench.
+export function sonarShift(sonar, committed, fromLane, cardIndex, toLane) {
+  if (!sonar || sonar.shifts <= 0) return { ok: false, reason: 'no-shift' };
+  if (!committed[fromLane] || !committed[toLane]) return { ok: false, reason: 'lane' };
+  if (fromLane === toLane) return { ok: false, reason: 'same-trench' };
+  const card = committed[fromLane][cardIndex];
+  if (!card) return { ok: false, reason: 'no-card' };
+  committed[fromLane].splice(cardIndex, 1);
+  committed[toLane].push(card);
+  sonar.shifts -= 1;
+  return { ok: true, card, fromLane, toLane };
+}
 
 // Resolve a full round. `mine`/`theirs` are arrays of 3 card arrays.
 // Returns per-lane results and the life/heal/draw consequences; the caller
-// applies them so this stays pure and testable.
+// applies them so this stays pure and testable. opts.sonarEcho is the
+// per-trench echo the rival is owed for pings; opts.sonarGlimpseDraw is
+// the extra rival draw a pinged GLIMPSE card earns next round.
 export function resolveRound(mine, theirs, pressure, opts = {}) {
   const cap = opts.damageCap ?? RULES.damageCap;
   const lanes = LANES.map((lane, i) => {
     const a = scoreLane(mine[i], theirs[i], pressure[i], opts);
-    const b = scoreLane(theirs[i], mine[i], pressure[i], opts);
+    const echo = (opts.sonarEcho && opts.sonarEcho[i]) || 0;
+    const scored = scoreLane(theirs[i], mine[i], pressure[i], opts);
+    const b = echo
+      ? { ...scored, total: scored.total + echo, parts: [...scored.parts, { label: 'SONAR ECHO', amount: echo }] }
+      : scored;
     const diff = a.total - b.total;
     const winner = diff > 0 ? 'player' : diff < 0 ? 'rival' : 'draw';
     let damage = Math.min(Math.abs(diff), cap);
@@ -158,7 +234,7 @@ export function resolveRound(mine, theirs, pressure, opts = {}) {
     const mends = winCards.filter((c) => c.keyword === 'MEND').length;
     return {
       lane: lane.name, player: a, rival: b, winner, damage,
-      strikes, heal: mends * 2,
+      strikes, heal: mends * 2, sonarEcho: echo,
       playerCards: mine[i], rivalCards: theirs[i],
     };
   });
@@ -173,7 +249,10 @@ export function resolveRound(mine, theirs, pressure, opts = {}) {
     trenchMendHeal,
     healRival: sum('rival', 'heal'),
     glimpsePlayer: mine.flat().filter((c) => c.keyword === 'GLIMPSE').length,
-    glimpseRival: theirs.flat().filter((c) => c.keyword === 'GLIMPSE').length,
+    glimpseRival: theirs.flat().filter((c) => c.keyword === 'GLIMPSE').length
+      + (opts.sonarGlimpseDraw || 0),
+    sonarGlimpseDraw: opts.sonarGlimpseDraw || 0,
+    sonarEcho: lanes.reduce((s, l) => s + l.sonarEcho, 0),
     swiftRefundPlayer: mine.flat().filter((c) => c.keyword === 'SWIFT').length,
     swiftRefundRival: theirs.flat().filter((c) => c.keyword === 'SWIFT').length,
   };
