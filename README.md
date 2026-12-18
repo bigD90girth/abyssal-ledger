@@ -50,21 +50,37 @@ Then you hit SURFACE! and everything flips at once.
   rival's telegraphed intent predicts. The best line gets named in a
   banner with projected scores, and the cards it wants wear HINT and
   COUNTER badges in your hand.
-- **A campaign of four named leviathans.** Vex, the Lantern Widow at
-  200 metres; Old Brineback at the Black Smoker; the Smoker Saint;
-  and Hadal, Keeper of the Ledger, at the bottom of everything. Life,
-  Oxygen, deck quality and AI skill all rise as you descend, stars
-  mark clean wins, later trenches stay locked until you earn them,
-  and between duels you draft one of three boons — extra Oxygen, a
-  wider hand, sharper counters — that stay with you for the run.
-  Easy, Normal and Hard. Each rival keeps its own portrait, too: the
-  Widow among her lanterns, Brineback under his barnacled arch, the
-  Saint haloed over his vents, Hadal crowned over the ruled lines.
+- **A campaign of four named leviathans, down a ladder you can read.**
+  I Shallows, 200 metres: Vex, the Lantern Widow, 24 Life, 45% skill.
+  II Twilight, 2,400 metres: Old Brineback. III Midnight, 4,800
+  metres: the Smoker Saint. IV Hadal, 10,900 metres: Hadal, Keeper
+  of the Ledger, 38 Life, 92% skill, four extra royals in its deck.
+  The zone, depth, Life, Oxygen and skill sit on the title screen and
+  the campaign cards, stars mark clean wins, and later trenches stay
+  locked until you earn them. Easy, Normal and Hard. Each rival keeps
+  its own portrait, too: the Widow among her lanterns, Brineback
+  under his barnacled arch, the Saint haloed over his vents, Hadal
+  crowned over the ruled lines.
+- **You draft your deck between duels.** Win, and the game offers
+  three cards — one always a gold royal, the rest value 5 or better,
+  the whole offer leaning toward the suit that counters whoever is
+  waiting below. Take one (click, or keys 1–3) and it goes into your
+  deck for good: 48 cards becomes 49, then 50, then 51, and the
+  drafted copies shuffle into every later duel. The draft screen
+  shows what you're building while you choose — suit counts, average
+  value, how many royals, where the curve sits. Then you draft a
+  boon on top of it. The first two are ordinary enough: extra
+  Oxygen, a wider hand, sharper counters. Beat the Smoker Saint and
+  the pool turns legendary — Leviathan's Tithe, Abyssal Heart, Blood
+  in the Water, Hadal Lungs — because Hadal is next and the game
+  knows it.
 - **The table manners you'd expect.** Undo a commit, full keyboard
   play (1–6 select, Q/W/E trench, Enter to SURFACE, H hint, U undo),
   deck and discard counts on both sides, synthesized sonar-and-splash
   sound with a mute toggle, and win and loss screens that show the
-  whole bill. The trenches themselves are places now — lamps and
+  whole bill — a loss names the final round trench by trench, the
+  cards that beat you, your biggest hit, and the suit the rival
+  leaned on all duel, so you know what to draft for on the retry. The trenches themselves are places now — lamps and
   coral on the Shelf, smoking chimneys at the Smoker, cracked rock
   and old ribs on the Hadal Floor — and when you SURFACE the cards
   flip trench by trench while the verdict and the damage land big
@@ -77,8 +93,10 @@ scoring, combos, pressure, keywords, resolution — with the rival in
 `ai.js` and the search in `hint.js`. `node test/engine.test.mjs`
 imports those same files and checks the counter math, every combo,
 the hint picking the winning trench, the campaign ramp rising
-monotonically, and all 48 cards being unique. Seventeen checks, a
-fraction of a second.
+monotonically, draft offers always carrying a royal and leaning
+toward the counter suit, a drafted card actually shuffling into the
+next deck, every legendary boon applying, and all 48 cards being
+unique. Twenty-three checks, a fraction of a second.
 
 ## Playing it
 

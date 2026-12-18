@@ -1,11 +1,12 @@
-// ABYSSAL LEDGER — DOM rendering: title, campaign/codex, the duel table
-// (three trenches, face-down commits, counter wheel, combo panel, hint
-// banner, battle log), boon draft and win/loss screens. Pure string
-// builders; main.js owns state and input.
+// ABYSSAL LEDGER — DOM rendering: title with the descent ladder, campaign
+// and codex, the duel table (three trenches, face-down commits, counter
+// wheel, combo panel, hint banner, battle log), the card draft and boon
+// draft between duels, and win/loss screens with the full bill. Pure
+// string builders; main.js owns state and input.
 
 import { CARDS, SUITS, SUIT_ORDER, KEYWORDS, creatureSvg, counters } from './cards.js';
 import { LANES, COMBO_PANEL, scoreLane } from './engine.js';
-import { RIVALS, DIFFICULTIES, rivalStats, isUnlocked } from './campaign.js';
+import { RIVALS, DIFFICULTIES, deckComposition, rarityOf, rivalStats, isUnlocked } from './campaign.js';
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const stars = (n) => '★★★'.slice(0, n) + '☆☆☆'.slice(0, 3 - n);
@@ -138,16 +139,19 @@ export function titleHtml(state) {
   const fan = [CARDS[11], CARDS[17], CARDS[35], CARDS[41], CARDS[23]];
   const fanHtml = fan.map((c, i) =>
     `<div class="fan-card" style="transform:rotate(${(i - 2) * 11}deg) translateY(${Math.abs(i - 2) * 14}px)">${cardHtml(c)}</div>`).join('');
+  // The descent ladder: zone, depth, Life and skill climb left to right,
+  // so the difficulty ramp reads before a single duel starts.
   const strip = RIVALS.map((r, i) => {
     const unlocked = isUnlocked(state.save, i);
     const st = state.save.stars[r.id] || 0;
+    const stats = rivalStats(r, state.save.difficulty);
     return `<button class="strip-rival ${unlocked ? '' : 'locked'}" data-action="duel" data-index="${i}" ${unlocked ? '' : 'disabled'}>
-      <span class="strip-depth">${r.depth}</span><b>${unlocked ? esc(r.name) : '🔒 ' + esc(r.name)}</b>
-      <span class="strip-stars">${stars(st)}</span></button>`;
+      <span class="strip-depth">${esc(r.zone).toUpperCase()} · ${r.depth}</span><b>${unlocked ? esc(r.name) : '🔒 ' + esc(r.name)}</b>
+      <span class="strip-stats">♥ Life <b>${stats.life}</b> · ◍ Oxygen <b>${stats.oxygenBonus >= 0 ? '+' : ''}${stats.oxygenBonus}</b> · Skill <b>${Math.round(stats.skill * 100)}%</b><span class="strip-stars">${stars(st)}</span></span></button>`;
   }).join('');
   return `${topBar(state)}<section class="title-screen">
     <div class="title-left">
-      <div class="title-kicker">48 ILLUSTRATED DEEP-SEA CARDS · ROYAL LEVIATHANS · HINT SEARCH</div>
+      <div class="title-kicker">48 ILLUSTRATED DEEP-SEA CARDS · CARD DRAFT · LEGENDARY BOONS</div>
       <h1 class="logo">ABYSSAL<br><span>LEDGER</span></h1>
       <p class="tagline">Commit face-down in three trenches. Read the rival that reads you back.
       Then <b>SURFACE!</b> — counter wheel, combos and trench pressure settle every debt.</p>
@@ -162,7 +166,7 @@ export function titleHtml(state) {
       <div class="feature-chips">
         <span><b>3 trenches</b> face-down</span><span><b>Combos</b> School · Run · Royal Pair</span>
         <span><b>Pressure</b> rotates each round</span><span><b>Hint search</b> 4,096 lines</span>
-        <span><b>4 leviathans</b> + boon draft</span><span><b>Codex</b> all 48 cards</span>
+        <span><b>Draft 1 of 3</b> cards between duels</span><span><b>Legendary boons</b> at 4,800 m</span>
       </div>
     </div>
     <div class="title-right"><div class="fan">${fanHtml}</div>
@@ -192,13 +196,13 @@ export function campaignHtml(state) {
     const stats = rivalStats(r, state.save.difficulty);
     const st = state.save.stars[r.id] || 0;
     return `<div class="rival-card ${unlocked ? '' : 'locked'}">
-      <div class="rival-depth">DUEL ${i + 1} · ${r.depth}</div>
+      <div class="rival-depth">DUEL ${i + 1} · ${esc(r.zone).toUpperCase()} · ${r.depth}</div>
       <div class="rival-art" style="--suit:${SUITS[r.suit].color};--deep:${SUITS[r.suit].deep}">${rivalPortraitHtml(r)}</div>
       <h3>${unlocked ? esc(r.name) : '🔒 ' + esc(r.name)}</h3>
       <div class="rival-title">${esc(r.title)}</div>
       <p class="rival-taunt">“${esc(r.taunt)}”</p>
       <div class="rival-stats"><span>♥ Life <b>${stats.life}</b></span><span>◍ Oxygen <b>${stats.oxygenBonus >= 0 ? '+' : ''}${stats.oxygenBonus}</b></span>
-      <span>Skill <b>${Math.round(stats.skill * 100)}%</b></span></div>
+      <span>Skill <b>${Math.round(stats.skill * 100)}%</b></span><span>Royals <b>+${stats.royalBoost}</b></span></div>
       <div class="rival-stars">${stars(st)}</div>
       <button class="big-btn ${unlocked ? 'primary' : ''}" data-action="duel" data-index="${i}" ${unlocked ? '' : 'disabled'}>
         ${unlocked ? (st ? '↻ Duel again' : '▶ Duel') : 'Locked — beat the trench above'}</button>
@@ -208,7 +212,7 @@ export function campaignHtml(state) {
     <div class="screen-head"><h2>The Descent — four leviathans, rising water</h2>
       <div class="diff-row"><span>Difficulty</span>${Object.values(DIFFICULTIES).map((d) =>
         `<button class="diff ${state.save.difficulty === d.id ? 'on' : ''}" data-action="difficulty" data-id="${d.id}">${d.name}</button>`).join('')}
-      <span class="run-line">Your ledger: ♥ ${state.run.life}/${state.run.maxLife} · boons ${state.run.boons.length ? state.run.boons.map(esc).join(', ') : 'none yet'}</span></div>
+      <span class="run-line">Your ledger: ♥ ${state.run.life}/${state.run.maxLife} · deck ${state.run.deck.length} cards (${state.run.drafted.length} drafted) · boons ${state.run.boons.length ? state.run.boons.map(esc).join(', ') : 'none yet'}</span></div>
     </div>
     <div class="rival-row">${cards}</div>
     <div class="codex-head"><h3>Codex — all 48 cards</h3>
@@ -246,8 +250,11 @@ export function howtoHtml(state) {
         predicted rival, the best line is named in a banner and badged HINT / COUNTER on your cards.</p></div>
     </div>
     <div class="howto-foot">${wheelHtml(150)}
-      <div><p><b>Campaign:</b> four named leviathans, stars, locked trenches, a boon draft between duels,
-      Easy / Normal / Hard. Pressure rotates each round — the favoured suit is written on every trench.</p>
+      <div><p><b>Campaign:</b> four named leviathans down the descent ladder — I Shallows 200 m to IV Hadal
+      10,900 m, Life and skill rising at every step. Win a duel and you <b>draft 1 of 3 cards</b> into your
+      deck (it shuffles into every later duel), then draft a boon; from the Midnight Zone down the boons
+      turn <b>legendary</b>. Stars, locked trenches, Easy / Normal / Hard. Lose, and the bill names every
+      trench that beat you. Pressure rotates each round — the favoured suit is written on every trench.</p>
       <button class="big-btn primary" data-action="campaign">▶ Descend</button>
       <button class="big-btn" data-action="back">← Back (Esc)</button></div>
     </div></section>`;
@@ -405,7 +412,7 @@ export function duelHtml(state) {
       <div class="hand-zone">
         <div class="hand-head">
           <div class="player-meta"><b>YOU — keeper of the shallow ledger</b>
-            <small>deck ${d.deck.length} · discard ${d.discard.length} · round ${d.round}</small></div>
+            <small>deck ${d.deck.length} · discard ${d.discard.length} · round ${d.round} · drafted ${state.run.drafted.length} · boons ${state.run.boons.length}</small></div>
           ${lifeBar(state.run.life, state.run.maxLife, 'player-life')}
           <div class="oxygen" title="Oxygen: your commit budget this round">◍ Oxygen <b>${d.oxygen - spent}</b><small>/${d.oxygen} left</small>
             <span class="oxygen-pips">${'●'.repeat(Math.max(0, d.oxygen - spent))}${'○'.repeat(Math.min(spent, d.oxygen))}</span></div>
@@ -437,15 +444,92 @@ export function duelHtml(state) {
 }
 
 // ------------------------------------------------------------ win / loss ---
+// Deck composition bar for the draft screen: suit segments sized by count,
+// so the deck being built reads at a glance next to the three offers.
+function deckCompHtml(run) {
+  const comp = deckComposition(run.deck);
+  const segments = SUIT_ORDER.map((suit) => {
+    const n = comp.suits[suit];
+    return `<i style="width:${(n / comp.total) * 100}%;background:${SUITS[suit].color}" title="${SUITS[suit].name} ${n}"></i>`;
+  }).join('');
+  const legend = SUIT_ORDER.map((suit) =>
+    `<span style="color:${SUITS[suit].color}">${SUITS[suit].glyph} ${SUITS[suit].name} <b>${comp.suits[suit]}</b></span>`).join('');
+  return `<div class="deck-comp">
+    <div class="comp-head"><b>YOUR DECK — ${comp.total} cards</b>
+      <span>avg value ${comp.avgValue} · ${comp.royals} royals · curve ${comp.curve.low} low / ${comp.curve.mid} mid / ${comp.curve.high} high · ${run.drafted.length} drafted</span></div>
+    <div class="comp-bar">${segments}</div>
+    <div class="comp-legend">${legend}</div>
+  </div>`;
+}
+
+// Reward stage 1: draft 1 of 3 cards into the run deck. Offers lean toward
+// the suit that counters the next rival, and the screen says so.
+function draftHtml(state) {
+  const next = RIVALS[state.rivalIndex + 1];
+  const counterSuit = SUIT_ORDER.find((suit) => counters(suit, next.suit));
+  const picks = state.draftChoices.map((card, i) => `
+    <div class="draft-pick" data-action="draft" data-index="${i}">
+      ${cardHtml(card, { cls: 'draft-card', key: String(i + 1) })}
+      <span class="rarity-tag ${card.royal ? 'royal' : ''}">${rarityOf(card)}${card.suit === counterSuit ? ' · COUNTERS ' + SUITS[next.suit].name.toUpperCase() : ''}</span>
+    </div>`).join('');
+  return `<h3 class="boon-head">DRAFT — pick 1 of 3 cards for your deck</h3>
+    <div class="reward-sub">Offers lean <b style="color:${SUITS[counterSuit].color}">${SUITS[counterSuit].glyph} ${SUITS[counterSuit].name}</b> — it breaks ${esc(next.name.split(',')[0])}'s ${SUITS[next.suit].name}. The card you take shuffles into every later duel. Keys 1–3.</div>
+    <div class="draft-row">${picks}</div>
+    ${deckCompHtml(state.run)}`;
+}
+
+// Reward stage 2: the boon draft. From the Midnight Zone down the pool is
+// legendary — gold frames, bigger effects, named as such.
+function boonHtml(state) {
+  const legendary = state.boonChoices.some((b) => b.tier === 'legendary');
+  return `<h3 class="boon-head ${legendary ? 'legendary' : ''}">${legendary ? '✦ LEGENDARY BOON — pick 1 of 3 ✦' : 'Draft a boon before the next trench'}</h3>
+    ${state.lastDraftName ? `<div class="reward-sub">Drafted <b>${esc(state.lastDraftName)}</b> — your deck is ${state.run.deck.length} cards now.</div>` : ''}
+    <div class="boon-row">${state.boonChoices.map((b, i) => `
+      <button class="boon-card ${b.tier === 'legendary' ? 'legendary' : ''}" data-action="boon" data-index="${i}">
+        ${b.tier === 'legendary' ? '<span class="boon-tier">LEGENDARY</span>' : ''}
+        <span class="boon-icon">${b.icon}</span><b>${esc(b.name)}</b><span>${esc(b.text)}</span>
+        <span class="boon-key">key ${i + 1}</span>
+      </button>`).join('')}</div>`;
+}
+
+// The loss bill: the final round trench by trench with the cards that beat
+// you named, then the duel autopsy — trenches, biggest hit, the suit the
+// rival leaned on and what breaks it. No bare "you lose".
+function billHtml(state) {
+  const rival = RIVALS[state.rivalIndex];
+  const result = state.duel && state.duel.lastResult;
+  const rows = result ? result.lanes.map((lane) => {
+    const names = lane.rivalCards.map((c) => c.name).join(' + ') || '—';
+    const parts = lane.rival.parts.map((part) => `${part.label} ${part.amount}`).join(' + ');
+    const verdict = lane.winner === 'rival' ? `<b class="lose-text">−${lane.damage} ♥</b>`
+      : lane.winner === 'player' ? `<b class="win-text">you took it</b>` : '<b class="draw-text">even</b>';
+    return `<div class="bill-row">
+      <span class="bill-lane">${esc(lane.lane)}</span>
+      <span class="bill-score">${lane.player.total} <small>vs</small> <b>${lane.rival.total}</b></span>
+      <span class="bill-cards">${esc(names)}<small>${esc(parts)}</small></span>
+      <span class="bill-verdict">${verdict}</span>
+    </div>`;
+  }).join('') : '';
+  const leaned = Object.entries(state.stats.rivalSuits || {}).sort((a, b) => b[1] - a[1])[0];
+  const autopsy = leaned
+    ? `${esc(rival.name.split(',')[0])} leaned on <b style="color:${SUITS[leaned[0]].color}">${SUITS[leaned[0]].glyph} ${SUITS[leaned[0]].name}</b> — ${leaned[1]} commits. ${SUITS[SUIT_ORDER.find((suit) => counters(suit, leaned[0]))].name} breaks it; draft for that.`
+    : '';
+  return `<div class="bill">
+    <div class="bill-head"><span>THE BILL — final round</span>
+      <span>${esc(rival.name)} still holds <b>${state.duel ? Math.max(0, state.duel.rivalLife) : '?'}/${state.duel ? state.duel.rivalMaxLife : '?'} ♥</b></span></div>
+    ${rows}
+    ${autopsy ? `<div class="bill-autopsy">👁 ${autopsy}</div>` : ''}
+  </div>`;
+}
+
 export function endHtml(state, won) {
   const rival = RIVALS[state.rivalIndex];
   const isFinal = state.rivalIndex === RIVALS.length - 1;
-  const boons = won && !isFinal && state.boonChoices.length
-    ? `<h3 class="boon-head">Draft a boon before the next trench</h3>
-       <div class="boon-row">${state.boonChoices.map((b, i) => `
-         <button class="boon-card" data-action="boon" data-index="${i}">
-           <span class="boon-icon">${b.icon}</span><b>${esc(b.name)}</b><span>${esc(b.text)}</span>
-         </button>`).join('')}</div>` : '';
+  const reward = won && !isFinal
+    ? (state.rewardStage === 'draft' ? draftHtml(state)
+      : state.rewardStage === 'boon' ? boonHtml(state)
+      : `<div class="reward-sub done">✓ Drafted <b>${esc(state.lastDraftName)}</b> · deck ${state.run.deck.length} cards · boons ${state.run.boons.map(esc).join(', ')}</div>`)
+    : '';
   return `${topBar(state)}<section class="end-screen ${won ? 'won' : 'lost'}">
     <div class="end-panel">
       <div class="end-kicker">${won ? (isFinal ? 'THE LEDGER IS SETTLED' : 'TRENCH TAKEN') : 'THE LEDGER CLAIMS YOU'}</div>
@@ -456,22 +540,24 @@ export function endHtml(state, won) {
       ${won ? `<div class="end-stars">${stars(state.lastStars)}</div>` : ''}
       <div class="end-stats">
         <span>Rounds <b>${state.stats.rounds}</b></span>
+        <span>Trenches <b>${state.stats.lanesWon}W–${state.stats.lanesLost}L–${state.stats.lanesDrawn}D</b></span>
         <span>Damage dealt <b>${state.stats.damageDealt}</b></span>
         <span>Damage taken <b>${state.stats.damageTaken}</b></span>
-        <span>Your Life <b>${Math.max(0, state.run.life)}/${state.run.maxLife}</b></span>
-        <span>Boons <b>${state.run.boons.length ? state.run.boons.map(esc).join(', ') : 'none'}</b></span>
+        ${won ? `<span>Your Life <b>${Math.max(0, state.run.life)}/${state.run.maxLife}</b></span>`
+              : `<span>Biggest hit <b>−${state.stats.biggestHit} ♥</b></span>`}
+        <span>Deck <b>${state.run.deck.length} cards</b> (${state.run.drafted.length} drafted)</span>
       </div>
-      ${boons}
+      ${won ? reward : billHtml(state)}
       <div class="title-btns center">
-        ${won && !isFinal ? `<button class="big-btn primary" data-action="next-duel">▶ Next trench: ${esc(RIVALS[state.rivalIndex + 1].name)}</button>` : ''}
+        ${won && !isFinal ? `<button class="big-btn primary" data-action="next-duel" ${state.rewardStage ? 'disabled' : ''}>▶ Next trench: ${esc(RIVALS[state.rivalIndex + 1].name)}</button>` : ''}
         ${won && isFinal ? `<button class="big-btn primary" data-action="campaign">🏆 Campaign complete</button>` : ''}
         ${!won ? `<button class="big-btn primary" data-action="duel" data-index="${state.rivalIndex}">↻ Retry this duel</button>` : ''}
         <button class="big-btn" data-action="campaign">Campaign</button>
         <button class="big-btn" data-action="title">Title</button>
       </div>
     </div>
-    <div class="end-fan">${[CARDS[11], CARDS[23], CARDS[35], CARDS[47]].map((c, i) =>
-      `<div class="fan-card" style="transform:rotate(${(i - 1.5) * 10}deg)">${cardHtml(c)}</div>`).join('')}</div>
+    ${won && isFinal ? `<div class="end-fan">${[CARDS[11], CARDS[23], CARDS[35], CARDS[47]].map((c, i) =>
+      `<div class="fan-card" style="transform:rotate(${(i - 1.5) * 10}deg)">${cardHtml(c)}</div>`).join('')}</div>` : ''}
   </section>`;
 }
 

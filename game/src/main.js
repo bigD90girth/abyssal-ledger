@@ -1,17 +1,19 @@
 // ABYSSAL LEDGER — game state, duel flow, keyboard/mouse input and the
-// deterministic screenshot states (?shot=duel|title|campaign|win).
+// deterministic screenshot states (?shot=duel|title|campaign|win|loss).
+// Between duels the winner drafts a card into the run deck, then a boon
+// (legendary from the Midnight Zone down); a loss shows the full bill.
 // Rules live in engine.js, the rival in ai.js, hint search in hint.js.
 
 import { CARDS, CARD_BY_ID, SUITS, counterOf } from './cards.js';
 import {
-  LANES, buildDeck, commitCost, drawCards, makeRng, oxygenForRound,
-  pressureForRound, resolveRound,
+  LANES, buildDeck, buildDeckFromIds, commitCost, drawCards, makeRng,
+  oxygenForRound, pressureForRound, resolveRound,
 } from './engine.js';
 import { intentLine, mostPlayedSuit, planRivalCommit, predictRivalTotals, readsYouLine } from './ai.js';
 import { searchHint } from './hint.js';
 import {
-  RIVALS, draftBoons, freshRun, isUnlocked, loadSave, rivalStats,
-  starsForWin, storeSave,
+  RIVALS, boonTierForRival, draftBoons, draftOffers, freshRun, isUnlocked,
+  loadSave, rivalStats, starsForWin, storeSave,
 } from './campaign.js';
 import { renderApp } from './render.js';
 import { setMuted, sfx } from './audio.js';
@@ -19,6 +21,15 @@ import { setMuted, sfx } from './audio.js';
 const root = document.getElementById('app');
 const params = new URLSearchParams(location.search);
 let rng = makeRng(Number(params.get('seed')) || (Date.now() % 100000));
+
+// Per-duel ledger for the win/loss bill: trenches, biggest hit, and the
+// suits the rival leaned on (the loss screen names what beat you).
+function freshStats() {
+  return {
+    rounds: 0, damageDealt: 0, damageTaken: 0,
+    lanesWon: 0, lanesLost: 0, lanesDrawn: 0, biggestHit: 0, rivalSuits: {},
+  };
+}
 
 const state = {
   screen: 'title',
@@ -28,10 +39,14 @@ const state = {
   nextRival: 0,
   selected: null,
   duel: null,
+  draftChoices: [],
+  draftPicked: false,
   boonChoices: [],
   boonPicked: false,
+  rewardStage: null, // 'draft' then 'boon' on the win screen, else null
+  lastDraftName: '',
   lastStars: 0,
-  stats: { rounds: 0, damageDealt: 0, damageTaken: 0 },
+  stats: freshStats(),
   returnTo: 'title',
 };
 setMuted(state.save.muted);
@@ -50,7 +65,7 @@ function startDuel(index) {
   const duel = {
     round: 1,
     rivalLife: stats.life, rivalMaxLife: stats.life, rivalStats: stats,
-    deck: buildDeck(rng), discard: [], hand: [],
+    deck: buildDeckFromIds(state.run.deck, rng), discard: [], hand: [],
     rivalDeck: buildDeck(rng, null, stats.royalBoost), rivalDiscard: [], rivalHand: [],
     committed: [[], [], []], rivalPlan: { lanes: [[], [], []], cost: 0 },
     pressure: pressureForRound(1), oxygen: 0, phase: 'commit',
@@ -59,7 +74,7 @@ function startDuel(index) {
     log: [`<b>${rival.name}</b> rises from ${rival.depth}. “${rival.taunt}”`],
   };
   state.duel = duel;
-  state.stats = { rounds: 0, damageDealt: 0, damageTaken: 0 };
+  state.stats = freshStats();
   state.selected = null;
   duel.hand = drawCards(duel, state.run.handSize, rng);
   const rivalState = { deck: duel.rivalDeck, discard: duel.rivalDiscard };
@@ -159,11 +174,21 @@ function surface() {
   d.phase = 'revealed';
   state.selected = null;
   const result = resolveRound(d.committed, d.rivalPlan.lanes, d.pressure,
-    { counterBonus: state.run.counterBonus, damageCap: state.run.damageCap });
+    { counterBonus: state.run.counterBonus, damageCap: state.run.damageCap, trenchMend: state.run.trenchMend });
   d.lastResult = result;
   state.stats.rounds += 1;
   state.stats.damageDealt += result.damageToRival;
   state.stats.damageTaken += result.damageToPlayer;
+  for (const lane of result.lanes) {
+    if (lane.winner === 'player') state.stats.lanesWon += 1;
+    else if (lane.winner === 'rival') {
+      state.stats.lanesLost += 1;
+      state.stats.biggestHit = Math.max(state.stats.biggestHit, lane.damage);
+    } else state.stats.lanesDrawn += 1;
+  }
+  for (const c of d.rivalPlan.lanes.flat()) {
+    state.stats.rivalSuits[c.suit] = (state.stats.rivalSuits[c.suit] || 0) + 1;
+  }
   d.rivalLife -= result.damageToRival;
   state.run.life -= result.damageToPlayer;
   if (result.healPlayer) state.run.life = Math.min(state.run.maxLife, state.run.life + result.healPlayer);
@@ -231,8 +256,18 @@ function finishDuel(won) {
     const prev = state.save.stars[rival.id] || 0;
     state.save.stars[rival.id] = Math.max(prev, state.lastStars);
     storeSave(state.save);
-    state.boonChoices = state.rivalIndex < RIVALS.length - 1 ? draftBoons(rng) : [];
+    if (state.rivalIndex < RIVALS.length - 1) {
+      state.draftChoices = draftOffers(rng, RIVALS[state.rivalIndex + 1].suit, state.run.deck);
+      state.boonChoices = draftBoons(rng, 3, boonTierForRival(state.rivalIndex));
+      state.rewardStage = 'draft';
+    } else {
+      state.draftChoices = [];
+      state.boonChoices = [];
+      state.rewardStage = null;
+    }
+    state.draftPicked = false;
     state.boonPicked = false;
+    state.lastDraftName = '';
     sfx.win();
     state.screen = 'win';
   } else {
@@ -260,6 +295,19 @@ const actions = {
   hint: () => runHint(),
   undo: () => undoCommit(),
   concede: () => { if (state.duel) { state.run.life = 0; finishDuel(false); } },
+  draft: (el) => {
+    if (state.rewardStage !== 'draft' || state.draftPicked) return;
+    const card = state.draftChoices[Number(el.dataset.index)];
+    if (!card) return;
+    state.run.deck.push(card.id);
+    state.run.drafted.push(card.id);
+    state.lastDraftName = card.name;
+    state.draftPicked = true;
+    state.draftChoices = [];
+    state.rewardStage = 'boon';
+    sfx.boon();
+    render();
+  },
   boon: (el) => {
     if (state.boonPicked) return;
     const boon = state.boonChoices[Number(el.dataset.index)];
@@ -268,10 +316,14 @@ const actions = {
     state.run.boons.push(boon.name);
     state.boonPicked = true;
     state.boonChoices = [];
+    state.rewardStage = null;
     sfx.boon();
     render();
   },
-  'next-duel': () => startDuel(Math.min(RIVALS.length - 1, state.rivalIndex + 1)),
+  'next-duel': () => {
+    if (state.rewardStage) return; // draft the card and the boon first
+    startDuel(Math.min(RIVALS.length - 1, state.rivalIndex + 1));
+  },
 };
 
 root.addEventListener('click', (event) => {
@@ -286,6 +338,13 @@ document.addEventListener('keydown', (event) => {
   if (key === 'escape') { actions.back(); return; }
   if (state.screen !== 'duel') {
     if (key === 'enter' && state.screen === 'title') actions.campaign();
+    else if (state.screen === 'win' && ['1', '2', '3'].includes(key)) {
+      const el = { dataset: { index: String(Number(key) - 1) } };
+      if (state.rewardStage === 'draft') actions.draft(el);
+      else if (state.rewardStage === 'boon') actions.boon(el);
+    } else if (key === 'enter' && state.screen === 'win' && !state.rewardStage) {
+      actions['next-duel']();
+    }
     return;
   }
   if (['1', '2', '3', '4', '5', '6', '7'].includes(key)) selectCard(Number(key) - 1);
@@ -300,7 +359,7 @@ document.addEventListener('keydown', (event) => {
 });
 
 // ------------------------------------------------- deterministic shots ---
-// ?shot=duel|title|campaign|win renders a fixed, judge-readable state.
+// ?shot=duel|title|campaign|win|loss renders a fixed, judge-readable state.
 function setupShot(kind) {
   rng = makeRng(20261218);
   state.save = { stars: { vex: 3, brineback: 2 }, difficulty: 'normal', muted: false };
@@ -308,18 +367,60 @@ function setupShot(kind) {
   if (kind === 'title') { state.screen = 'title'; state.nextRival = 2; render(); return; }
   if (kind === 'campaign') { state.screen = 'campaign'; render(); return; }
   if (kind === 'win') {
-    state.rivalIndex = 1;
-    state.run = { ...freshRun(), life: 23, maxLife: 36, boons: ['Pressure Hull'] };
-    state.lastStars = 3;
-    state.stats = { rounds: 6, damageDealt: 31, damageTaken: 9 };
-    state.boonChoices = draftBoons(makeRng(7));
+    // The Smoker Saint is beaten: draft 1 of 3 cards into the 50-card deck
+    // (offers lean Shell, which breaks Hadal's Fang), then a legendary boon.
+    state.rivalIndex = 2;
+    state.run = {
+      ...freshRun(), life: 19, maxLife: 36, oxygenBonus: 1,
+      boons: ['Pressure Hull', 'Twin Oxygen Tanks'], drafted: ['shell-11', 'glow-11'],
+    };
+    state.run.deck.push('shell-11', 'glow-11');
+    state.lastStars = 2;
+    state.stats = {
+      ...freshStats(), rounds: 7, damageDealt: 38, damageTaken: 14,
+      lanesWon: 12, lanesLost: 5, lanesDrawn: 4, biggestHit: 6,
+    };
+    state.draftChoices = draftOffers(makeRng(7), RIVALS[3].suit, state.run.deck);
+    state.boonChoices = draftBoons(makeRng(7), 3, 'legendary');
+    state.rewardStage = 'draft';
     state.screen = 'win';
+    render();
+    return;
+  }
+  if (kind === 'loss') {
+    // Hadal keeps the page: the bill names the final round trench by
+    // trench, the biggest hit, and the suit it leaned on all duel.
+    state.rivalIndex = 3;
+    state.run = {
+      ...freshRun(), life: 0, maxLife: 48, counterBonus: 3, oxygenBonus: 1,
+      boons: ['Pressure Hull', 'Twin Oxygen Tanks', 'Sharper Fangs', 'Abyssal Heart'],
+      drafted: ['shell-11', 'glow-11', 'shell-12'],
+    };
+    state.run.deck.push('shell-11', 'glow-11', 'shell-12');
+    state.stats = {
+      ...freshStats(), rounds: 8, damageDealt: 29, damageTaken: 44,
+      lanesWon: 7, lanesLost: 13, lanesDrawn: 4, biggestHit: 10,
+      rivalSuits: { fang: 11, shell: 5, current: 3, glow: 2 },
+    };
+    const pick = (id) => CARD_BY_ID[id];
+    state.duel = {
+      rivalLife: 11, rivalMaxLife: 38,
+      lastResult: resolveRound(
+        [[pick('glow-6')], [pick('current-7'), pick('glow-3')], [pick('shell-5')]],
+        [[pick('fang-10'), pick('fang-11')], [pick('fang-9')], [pick('shell-9'), pick('fang-4')]],
+        pressureForRound(8), { counterBonus: 3, damageCap: 8 }),
+    };
+    state.screen = 'loss';
     render();
     return;
   }
   // duel (the cover): mid-round, cards committed face-down both sides,
   // hint banner live, READS YOU up, log naming the last round's trenches.
-  state.run = { ...freshRun(), life: 21, maxLife: 36, oxygenBonus: 1, boons: ['Pressure Hull', 'Twin Oxygen Tanks'] };
+  state.run = {
+    ...freshRun(), life: 21, maxLife: 36, oxygenBonus: 1,
+    boons: ['Pressure Hull', 'Twin Oxygen Tanks'], drafted: ['shell-11', 'glow-11'],
+  };
+  state.run.deck.push('shell-11', 'glow-11');
   startDuel(2);
   const d = state.duel;
   const pick = (id) => CARD_BY_ID[id];
@@ -345,7 +446,7 @@ function setupShot(kind) {
     '<b>Hadal Floor</b>: 11–11, dead even. No damage.',
     '— Round 5: pressure rotates. Oxygen 8◍.',
   ];
-  state.stats = { rounds: 4, damageDealt: 16, damageTaken: 9 };
+  state.stats = { ...freshStats(), rounds: 4, damageDealt: 16, damageTaken: 9 };
   runHint();
 }
 

@@ -1,17 +1,21 @@
 // ABYSSAL LEDGER logic tests — run: node test/engine.test.mjs
 // Asserts the counter wheel, every combo, keyword resolution, hint search
-// picking the winning trench, campaign ramp monotonicity and the 48-card
-// codex. Exits non-zero on the first failure.
+// picking the winning trench, campaign ramp monotonicity, the card draft
+// and legendary boons between duels, and the 48-card codex. Exits non-zero
+// on the first failure.
 
 import assert from 'node:assert/strict';
 import { CARDS, CARD_BY_ID, SUIT_ORDER, counters, counterOf } from '../game/src/cards.js';
 import {
-  buildDeck, commitCost, drawCards, makeRng, oxygenForRound,
+  buildDeck, buildDeckFromIds, commitCost, drawCards, makeRng, oxygenForRound,
   pressureForRound, resolveRound, scoreLane,
 } from '../game/src/engine.js';
 import { intentLine, mostPlayedSuit, planRivalCommit, predictRivalTotals, readsYouLine } from '../game/src/ai.js';
 import { searchHint } from '../game/src/hint.js';
-import { BOONS, RIVALS, draftBoons, freshRun, rivalStats, starsForWin } from '../game/src/campaign.js';
+import {
+  BOONS, LEGENDARY_BOONS, RIVALS, boonTierForRival, deckComposition,
+  draftBoons, draftOffers, freshRun, rarityOf, rivalStats, starsForWin,
+} from '../game/src/campaign.js';
 
 let passed = 0;
 function check(name, fn) { fn(); passed++; console.log(`ok ${passed} - ${name}`); }
@@ -210,6 +214,93 @@ check('decks build at 48 and favoured-suit bias adds counter cards', () => {
   const biased = buildDeck(makeRng(1), 'fang', 2);
   assert.ok(biased.length > 48);
   assert.ok(biased.filter((c) => c.suit === 'fang').length > 12);
+});
+
+// ---- card draft / deckbuilding ------------------------------------------------
+check('draft offers: 3 distinct, a royal guaranteed, all value 5+', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const offers = draftOffers(makeRng(seed), 'fang', freshRun().deck);
+    assert.equal(offers.length, 3, `seed ${seed}`);
+    assert.equal(new Set(offers.map((c) => c.id)).size, 3, `seed ${seed}`);
+    assert.ok(offers.some((c) => c.royal), `seed ${seed} royal`);
+    assert.ok(offers.every((c) => c.value >= 5), `seed ${seed} value`);
+  }
+  assert.equal(rarityOf(card('shell-12')), 'ROYAL');
+  assert.equal(rarityOf(card('shell-9')), 'RARE');
+  assert.equal(rarityOf(card('shell-6')), 'UNCOMMON');
+  assert.equal(rarityOf(card('shell-1')), 'COMMON');
+});
+
+check('draft offers lean toward the suit that counters the next rival', () => {
+  // Next rival is Fang-suited, so Shell (which breaks Fang) should be
+  // over-represented across many drafts vs its 1-in-4 share of the codex.
+  let shell = 0, total = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const offer of draftOffers(makeRng(seed * 13), 'fang', freshRun().deck)) {
+      total += 1;
+      if (offer.suit === 'shell') shell += 1;
+    }
+  }
+  assert.ok(shell / total > 0.32, `shell share ${shell}/${total}`);
+});
+
+check('drafted card enters the run deck and persists into the draw pile', () => {
+  const run = freshRun();
+  assert.equal(run.deck.length, 48);
+  const [pick] = draftOffers(makeRng(7), 'fang', run.deck);
+  run.deck.push(pick.id);
+  run.drafted.push(pick.id);
+  assert.equal(run.deck.length, 49);
+  const pile = buildDeckFromIds(run.deck, makeRng(3));
+  assert.equal(pile.length, 49);
+  assert.equal(pile.filter((c) => c.id === pick.id).length, 2, 'drafted copy shuffles in');
+  const comp = deckComposition(run.deck);
+  assert.equal(comp.total, 49);
+  assert.equal(Object.values(comp.suits).reduce((a, b) => a + b, 0), 49);
+  assert.equal(comp.suits[pick.suit], 13);
+  assert.ok(comp.royals >= 8 && comp.avgValue > 5);
+  assert.equal(comp.curve.low + comp.curve.mid + comp.curve.high, 49);
+});
+
+// ---- legendary boons ------------------------------------------------------------
+check('legendary boons: tier gate, pool, and every effect applies', () => {
+  assert.equal(boonTierForRival(0), 'boon');
+  assert.equal(boonTierForRival(1), 'boon');
+  assert.equal(boonTierForRival(2), 'legendary');
+  const picks = draftBoons(makeRng(4), 3, 'legendary');
+  assert.equal(picks.length, 3);
+  assert.ok(picks.every((b) => b.tier === 'legendary'));
+  assert.ok(draftBoons(makeRng(4)).every((b) => b.tier === 'boon'));
+  const run = freshRun();
+  run.life = 10;
+  for (const boon of LEGENDARY_BOONS) boon.apply(run);
+  assert.equal(run.counterBonus, 4, "Leviathan's Tithe +2");
+  assert.equal(run.maxLife, 42, 'Abyssal Heart +12');
+  assert.equal(run.life, 22, 'Abyssal Heart heals 12');
+  assert.equal(run.trenchMend, 1, 'Blood in the Water');
+  assert.equal(run.oxygenBonus, 1, 'Hadal Lungs oxygen');
+  assert.equal(run.handSize, 7, 'Hadal Lungs hand');
+});
+
+check('Blood in the Water heals per trench won in resolveRound', () => {
+  const mine = [[card('fang-12')], [card('shell-12')], []];
+  const theirs = [[card('glow-1')], [card('fang-1')], [card('glow-12')]];
+  const plain = resolveRound(mine, theirs, ['current', 'fang', 'glow']);
+  const mended = resolveRound(mine, theirs, ['current', 'fang', 'glow'], { trenchMend: 1 });
+  assert.equal(mended.trenchMendHeal, 2, 'two trenches won');
+  assert.equal(mended.healPlayer, plain.healPlayer + 2);
+});
+
+// ---- descent ladder ---------------------------------------------------------------
+check('descent ladder: zones I–IV, depth/life/skill/oxygen all rise', () => {
+  assert.deepEqual(RIVALS.map((r) => r.zone), ['I · Shallows', 'II · Twilight', 'III · Midnight', 'IV · Hadal']);
+  const depths = RIVALS.map((r) => Number(r.depth.replace(/[^0-9]/g, '')));
+  for (let i = 1; i < RIVALS.length; i++) {
+    assert.ok(depths[i] > depths[i - 1], `depth ${i}`);
+    assert.ok(RIVALS[i].oxygenBonus >= RIVALS[i - 1].oxygenBonus, `oxygen ${i}`);
+  }
+  assert.equal(depths[0], 200);
+  assert.equal(depths[3], 10900);
 });
 
 console.log(`\n${passed} checks passed — ABYSSAL LEDGER engine is sound.`);

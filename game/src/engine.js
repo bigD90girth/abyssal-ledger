@@ -2,7 +2,7 @@
 // pressure, keywords and round resolution. Pure functions, no DOM, so the
 // Node test suite imports this file directly.
 
-import { CARDS, SUIT_ORDER, counters } from './cards.js';
+import { CARDS, CARD_BY_ID, SUIT_ORDER, counters } from './cards.js';
 
 export const LANES = [
   { id: 'shelf', name: 'Lantern Shelf', depth: '200 m' },
@@ -49,6 +49,12 @@ export function buildDeck(rng, favouredSuit = null, royalBoost = 0) {
   }
   if (royalBoost > 0) deck = deck.concat(CARDS.filter((c) => c.royal).slice(0, royalBoost));
   return shuffle(deck, rng);
+}
+
+// The player's run deck, built by drafting between duels: card ids (extra
+// copies of drafted cards included) shuffled into a draw pile.
+export function buildDeckFromIds(deckIds, rng) {
+  return shuffle(deckIds.map((id) => CARD_BY_ID[id]).filter(Boolean), rng);
 }
 
 // Pressure: each trench favours one suit, rotating every round. Cards of the
@@ -157,11 +163,14 @@ export function resolveRound(mine, theirs, pressure, opts = {}) {
     };
   });
   const sum = (side, key) => lanes.filter((l) => l.winner === side).reduce((s, l) => s + l[key], 0);
+  // Blood in the Water (legendary boon): heal per trench won this round.
+  const trenchMendHeal = (opts.trenchMend || 0) * lanes.filter((l) => l.winner === 'player').length;
   return {
     lanes,
     damageToRival: sum('player', 'damage'),
     damageToPlayer: sum('rival', 'damage'),
-    healPlayer: sum('player', 'heal'),
+    healPlayer: sum('player', 'heal') + trenchMendHeal,
+    trenchMendHeal,
     healRival: sum('rival', 'heal'),
     glimpsePlayer: mine.flat().filter((c) => c.keyword === 'GLIMPSE').length,
     glimpseRival: theirs.flat().filter((c) => c.keyword === 'GLIMPSE').length,

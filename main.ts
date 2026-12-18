@@ -8,7 +8,9 @@
 //
 // 48 illustrated deep-sea cards, royal leviathans, 4 suits on a counter
 // wheel, combos, trench pressure, a rival that reads you back, hint
-// search, campaign boons. Commit face-down in three trenches, read the
+// search, a card draft and legendary boons between campaign duels, a
+// descent ladder from the Shallows to the Hadal Zone, and a loss screen
+// that itemises the bill. Commit face-down in three trenches, read the
 // rival that reads you back, then SURFACE! Serve locally with
 // `node serve.ts`, then open
 // http://localhost:8080. Outside the grader, MAKEFUN_OUTPUT_DIR stands

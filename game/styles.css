@@ -86,7 +86,7 @@ kbd { background: #02141d; border: 1px solid #1b6a7d; border-bottom-width: 2.5px
 
 /* ---------------------------------------------------------------- title */
 .title-screen { position: relative; z-index: 2; height: 754px; display: grid;
-  grid-template-columns: 620px 1fr; grid-template-rows: 1fr 92px; padding: 26px 34px 18px; gap: 8px 20px; }
+  grid-template-columns: 620px 1fr; grid-template-rows: 1fr 104px; padding: 26px 34px 18px; gap: 8px 20px; }
 .title-kicker { font-size: 13px; font-weight: 900; letter-spacing: 2.2px; color: #ffd76a; }
 .logo { font-size: 104px; line-height: .94; font-weight: 900; letter-spacing: 2px; color: #eafffb;
   text-shadow: 0 0 34px rgba(63,232,224,.55), 0 5px 0 #06303c; margin: 10px 0 14px; }
@@ -117,7 +117,10 @@ kbd { background: #02141d; border: 1px solid #1b6a7d; border-bottom-width: 2.5px
   border: 1.5px solid #1b6a7d; border-radius: 999px; padding: 5px 12px; background: rgba(4,34,46,.85); }
 .feature-chips b { color: #ffd76a; }
 .strip-depth { font-size: 11px; font-weight: 900; letter-spacing: 1.6px; color: #3fe8e0; }
-.strip-stars { color: #ffd76a; font-size: 16px; letter-spacing: 3px; }
+.strip-stats { font-size: 12.5px; font-weight: 700; color: #9fd3da; white-space: nowrap; }
+.strip-stats b { color: #fff; font-size: 14px; }
+.strip-stars { color: #ffd76a; font-size: 15px; letter-spacing: 2px; margin-left: 8px; }
+.strip-rival.locked { filter: saturate(.4) brightness(.75); }
 
 /* ------------------------------------------------------------- campaign */
 .campaign-screen, .howto-screen { position: relative; z-index: 2; height: 754px; padding: 12px 22px; overflow: hidden; }
@@ -139,7 +142,7 @@ kbd { background: #02141d; border: 1px solid #1b6a7d; border-bottom-width: 2.5px
 .rival-card h3 { font-size: 19px; line-height: 1.15; }
 .rival-title { font-size: 13px; font-weight: 800; color: #ffd76a; }
 .rival-taunt { font-size: 13px; line-height: 1.3; color: #c9eef2; min-height: 30px; font-style: italic; }
-.rival-stats { display: flex; gap: 12px; font-size: 13.5px; font-weight: 700; }
+.rival-stats { display: flex; gap: 9px; font-size: 13px; font-weight: 700; }
 .rival-stats b { color: #fff; font-size: 16px; }
 .rival-stars { color: #ffd76a; font-size: 17px; letter-spacing: 4px; }
 .rival-card .big-btn { margin-top: auto; font-size: 15px; padding: 7px 12px; }
@@ -279,18 +282,18 @@ kbd { background: #02141d; border: 1px solid #1b6a7d; border-bottom-width: 2.5px
 .end-screen { position: relative; z-index: 2; height: 754px; display: flex; flex-direction: column;
   align-items: center; padding: 20px 40px 12px; }
 .end-panel { width: 880px; text-align: center; background: rgba(4,34,46,.93);
-  border: 2.5px solid #ffd76a; border-radius: 22px; padding: 24px 36px 20px;
+  border: 2.5px solid #ffd76a; border-radius: 22px; padding: 18px 36px 16px;
   box-shadow: 0 0 44px rgba(255,215,106,.35); }
 .end-screen.lost .end-panel { border-color: #ff6a55; box-shadow: 0 0 44px rgba(255,106,85,.35); }
 .end-kicker { font-size: 14px; font-weight: 900; letter-spacing: 3.4px; color: #ffd76a; }
-.end-title { font-size: 66px; font-weight: 900; line-height: 1.05; text-shadow: 0 0 34px rgba(255,215,106,.6); }
+.end-title { font-size: 56px; font-weight: 900; line-height: 1.05; text-shadow: 0 0 34px rgba(255,215,106,.6); }
 .end-screen.lost .end-title { text-shadow: 0 0 34px rgba(255,106,85,.6); }
 .end-line { font-size: 17.5px; color: #d6f4f6; }
-.end-stars { font-size: 46px; color: #ffd76a; letter-spacing: 10px; text-shadow: 0 0 22px rgba(255,215,106,.8); }
-.end-stats { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap;
-  font-size: 14.5px; font-weight: 700; color: #c9eef2; margin: 12px 0 4px; }
+.end-stars { font-size: 38px; line-height: 1.1; color: #ffd76a; letter-spacing: 10px; text-shadow: 0 0 22px rgba(255,215,106,.8); }
+.end-stats { display: flex; justify-content: center; gap: 17px; flex-wrap: wrap;
+  font-size: 14px; font-weight: 700; color: #c9eef2; margin: 9px 0 2px; }
 .end-stats b { color: #fff; font-size: 18px; }
-.boon-head { font-size: 19px; margin: 14px 0 10px; color: #3fe8e0; }
+.boon-head { font-size: 20px; margin: 11px 0 8px; color: #3fe8e0; }
 .boon-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 8px; }
 .boon-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 12px;
   border-radius: 15px; border: 2.5px solid #3fe8e0; background: linear-gradient(170deg, #0a3644, #041c26);
@@ -301,3 +304,50 @@ kbd { background: #02141d; border: 1px solid #1b6a7d; border-bottom-width: 2.5px
 .end-fan .fan-card .card { width: 118px; height: 150px; }
 .end-fan .card-art { height: 46px; }
 .end-fan .card-name { font-size: 12px; min-height: 26px; }
+
+/* ------------------------------------------- draft, legendary, the bill */
+.reward-sub { font-size: 14.5px; font-weight: 700; color: #c9eef2; margin: -4px 0 10px; }
+.reward-sub b { color: #fff; }
+.reward-sub.done { color: #5ee88a; margin: 12px 0 2px; }
+.boon-head.legendary { color: #ffd76a; letter-spacing: 1.6px; text-shadow: 0 0 18px rgba(255,215,106,.65); }
+.draft-row { display: flex; justify-content: center; gap: 26px; margin: 2px 0 10px; }
+.draft-pick { display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; }
+.draft-pick .card { width: 148px; height: 202px; }
+.draft-pick .card-art { height: 88px; }
+.draft-pick:hover .card { transform: translateY(-9px); border-color: #fff;
+  box-shadow: 0 0 0 3px #3fe8e0, 0 16px 30px rgba(0,0,0,.65); }
+.rarity-tag { font-size: 11.5px; font-weight: 900; letter-spacing: 1.4px; color: #9fd3da;
+  border: 1.5px solid #1b6a7d; border-radius: 999px; padding: 3px 12px; background: rgba(2,20,29,.85); }
+.rarity-tag.royal { color: #3a2703; background: #ffd76a; border-color: #ffd76a;
+  box-shadow: 0 0 14px rgba(255,215,106,.6); }
+.deck-comp { text-align: left; background: rgba(2,20,29,.72); border: 1.5px solid #155263;
+  border-radius: 13px; padding: 9px 14px 8px; margin-bottom: 6px; }
+.comp-head { display: flex; justify-content: space-between; gap: 14px; font-size: 13.5px;
+  font-weight: 800; color: #9fd3da; margin-bottom: 6px; }
+.comp-head b { color: #ffd76a; letter-spacing: 1.2px; }
+.comp-bar { display: flex; height: 13px; border-radius: 7px; overflow: hidden; border: 1.5px solid rgba(255,255,255,.18); }
+.comp-bar i { display: block; height: 100%; }
+.comp-legend { display: flex; gap: 20px; justify-content: center; font-size: 13px;
+  font-weight: 900; margin-top: 5px; }
+.comp-legend b { color: #fff; }
+.boon-card.legendary { border-color: #ffd76a; background: linear-gradient(170deg, #3a2c08, #171106);
+  box-shadow: 0 0 22px rgba(255,215,106,.4); }
+.boon-tier { font-size: 10.5px; font-weight: 900; letter-spacing: 2.4px; color: #3a2703;
+  background: #ffd76a; border-radius: 999px; padding: 2px 12px; }
+.boon-key { font-size: 11.5px; font-weight: 800; color: #9fd3da; }
+.bill { text-align: left; background: rgba(2,20,29,.72); border: 1.5px solid #7d2b1e;
+  border-radius: 14px; padding: 11px 16px 9px; margin: 8px 0 4px; }
+.bill-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 900;
+  letter-spacing: 1.8px; color: #ff9d8a; margin-bottom: 6px; }
+.bill-head b { color: #fff; }
+.bill-row { display: grid; grid-template-columns: 128px 104px 1fr 104px; align-items: center;
+  gap: 12px; padding: 6px 0; border-top: 1px solid rgba(125,43,30,.55); }
+.bill-lane { font-size: 15px; font-weight: 900; color: #fff; }
+.bill-score { font-size: 21px; font-weight: 900; color: #9fd3da; text-align: center; }
+.bill-score b { color: #ff6a55; font-size: 25px; }
+.bill-score small { font-size: 12px; }
+.bill-cards { font-size: 14.5px; font-weight: 800; color: #eafffb; }
+.bill-cards small { display: block; font-size: 12px; font-weight: 700; color: #9fd3da; }
+.bill-verdict { font-size: 15px; text-align: right; }
+.bill-autopsy { font-size: 14.5px; font-weight: 700; color: #d6f4f6; padding: 8px 0 3px;
+  border-top: 1px solid rgba(125,43,30,.55); }
