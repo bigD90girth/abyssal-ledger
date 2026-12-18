@@ -209,12 +209,20 @@ const ART = {
     ${spots([[24, 40], [36, 48], [48, 52]], g, 3)}${eyes(76, 32, g, 4.2)}`,
 };
 
-// Full inline SVG for a card's illustration panel.
+// Full inline SVG for a card's illustration panel. The creature is scaled
+// up past the frame edges so the art fills its panel instead of floating
+// in empty water; behind it sit light rays, a rock floor and plankton in
+// the suit colour, so no card face is ever a flat void.
 export function creatureSvg(card, cls = '') {
   const suit = SUITS[card.suit];
   const draw = ART[card.art] || ART.fish;
   return `<svg class="creature ${cls}" viewBox="0 0 100 78" aria-hidden="true">`
-    + `<circle cx="18" cy="14" r="2" fill="#bffbff" opacity=".5"/><circle cx="86" cy="66" r="2.6" fill="#bffbff" opacity=".4"/>`
-    + `<circle cx="70" cy="10" r="1.6" fill="#bffbff" opacity=".45"/>`
-    + draw(suit.color, card.royal ? '#ffd76a' : '#aef7ff') + `</svg>`;
+    + `<polygon points="6,0 30,0 12,78 -8,78" fill="#eafffb" opacity=".05"/>`
+    + `<polygon points="58,0 74,0 62,78 44,78" fill="#eafffb" opacity=".04"/>`
+    + `<path d="M0 78 L0 68 L18 62 L34 70 L52 63 L70 71 L86 64 L100 69 L100 78Z" fill="#02141d" opacity=".55"/>`
+    + `<circle cx="14" cy="16" r="2.2" fill="${suit.color}" opacity=".55"/><circle cx="88" cy="64" r="2.8" fill="#bffbff" opacity=".45"/>`
+    + `<circle cx="72" cy="10" r="1.8" fill="#bffbff" opacity=".5"/><circle cx="30" cy="8" r="1.5" fill="${suit.color}" opacity=".5"/>`
+    + `<circle cx="92" cy="30" r="1.6" fill="${suit.color}" opacity=".45"/><circle cx="8" cy="44" r="1.7" fill="#bffbff" opacity=".4"/>`
+    + `<g transform="translate(-7 -6) scale(1.14)">`
+    + draw(suit.color, card.royal ? '#ffd76a' : '#aef7ff') + `</g></svg>`;
 }

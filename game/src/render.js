@@ -19,6 +19,23 @@ export function backgroundHtml() {
   }).join('');
   const coral = (x, y, s, color) => `<g transform="translate(${x} ${y}) scale(${s})" stroke="${color}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8">
     <path d="M0 0 V-46 M0 -24 L-22 -44 M0 -30 L20 -52 M-22 -44 L-34 -60 M20 -52 L34 -66"/></g>`;
+  // A loose school crossing the mid-water, jelly bells near the roof,
+  // bubble columns off the floor and two vent chimneys with plumes.
+  const school = Array.from({ length: 26 }, (_, i) => {
+    const x = 60 + ((i * 197) % 1160), y = 120 + ((i * 89) % 520), s = 0.55 + (i % 4) * 0.22;
+    const flip = i % 3 === 0 ? -1 : 1;
+    return `<g transform="translate(${x} ${y}) scale(${flip * s} ${s})" fill="#0d4256" opacity=".75">
+      <ellipse cx="0" cy="0" rx="17" ry="6"/><path d="M-15 0 L-26 -8 L-23 0 L-26 8Z"/></g>`;
+  }).join('');
+  const jellies = [[300, 92, 1], [980, 76, 1.25], [640, 64, 0.8], [1180, 300, 0.9], [86, 330, 0.85]]
+    .map(([x, y, s]) => `<g transform="translate(${x} ${y}) scale(${s})" opacity=".5">
+      <path d="M-26 0 Q-26 -30 0 -32 Q26 -30 26 0 Q13 7 0 7 Q-13 7 -26 0Z" fill="#155263"/>
+      <path d="M-16 6 q-4 26 2 44 M0 7 q3 28 -2 48 M16 6 q4 26 -2 44" stroke="#1b6a7d" stroke-width="3.4" fill="none" stroke-linecap="round"/></g>`).join('');
+  const bubbles = [210, 520, 760, 1040].map((x, c) => Array.from({ length: 9 }, (_, i) =>
+    `<circle cx="${x + ((i * 13 + c * 7) % 22) - 11}" cy="${780 - i * 74 - c * 18}" r="${2 + (i % 3)}" fill="none" stroke="#7fd8de" stroke-width="1.3" opacity=".34"/>`).join('')).join('');
+  const vent = (x, h) => `<g><path d="M${x - 34} 800 L${x - 13} ${800 - h} L${x + 13} ${800 - h} L${x + 36} 800Z" fill="#04202c"/>
+    <ellipse cx="${x}" cy="${800 - h}" rx="15" ry="5" fill="#ffb84d" opacity=".55"/>
+    ${[0, 1, 2, 3].map((i) => `<ellipse cx="${x + (i % 2 ? 12 : -9)}" cy="${800 - h - 26 - i * 34}" rx="${17 + i * 8}" ry="${12 + i * 5}" fill="#0a3644" opacity="${0.5 - i * 0.09}"/>`).join('')}</g>`;
   return `<svg class="bg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#07303c"/><stop offset=".55" stop-color="#04222e"/><stop offset="1" stop-color="#02141d"/>
@@ -34,10 +51,14 @@ export function backgroundHtml() {
     <path d="M330 800 L400 690 L470 800Z M820 800 L880 706 L950 800Z" fill="#04202c"/>
     <g opacity=".5" fill="#0a3644"><ellipse cx="150" cy="240" rx="90" ry="26"/><path d="M70 240 L30 214 L38 242 L30 268Z"/>
     <ellipse cx="1140" cy="180" rx="110" ry="30"/><path d="M1236 180 L1276 150 L1268 182 L1276 212Z"/></g>
+    ${school}${jellies}${bubbles}
+    ${vent(452, 96)}${vent(858, 74)}
     ${coral(70, 800, 1.5, '#ff7a5c')}${coral(1216, 800, 1.7, '#ffb84d')}${coral(180, 800, 1.1, '#3fe8e0')}
     ${coral(1106, 800, 1.2, '#ff7a5c')}${coral(640, 806, 1.0, '#8f7bff')}
+    ${coral(330, 802, 0.85, '#ff7a5c')}${coral(960, 802, 0.9, '#3fe8e0')}${coral(540, 804, 0.7, '#ffb84d')}
     <g fill="#3fe8e0"><circle cx="120" cy="380" r="3"/><circle cx="160" cy="420" r="2.2"/><circle cx="1150" cy="360" r="3"/>
-    <circle cx="1110" cy="410" r="2.2"/><circle cx="640" cy="96" r="2.6"/><circle cx="420" cy="70" r="2"/></g>
+    <circle cx="1110" cy="410" r="2.2"/><circle cx="640" cy="96" r="2.6"/><circle cx="420" cy="70" r="2"/>
+    <circle cx="300" cy="560" r="2.6"/><circle cx="900" cy="520" r="2.6"/><circle cx="700" cy="300" r="2.2"/></g>
     ${snow}</svg>`;
 }
 
@@ -74,7 +95,7 @@ export function cardHtml(card, opts = {}) {
     card.royal ? '<span class="badge royal-badge">ROYAL</span>' : '',
   ].join('');
   return `<div class="card ${opts.cls || ''} ${card.royal ? 'royal' : ''} ${opts.selected ? 'selected' : ''} ${opts.dim ? 'dim' : ''}"
-    style="--suit:${s.color};--deep:${s.deep}" ${opts.action ? `data-action="${opts.action}" data-index="${opts.index}"` : ''}
+    style="--suit:${s.color};--deep:${s.deep}${opts.delay ? `;animation-delay:${opts.delay}ms` : ''}" ${opts.action ? `data-action="${opts.action}" data-index="${opts.index}"` : ''}
     title="${esc(card.name)} — ${s.name} ${card.value}, cost ${card.cost} Oxygen. ${kw.name}: ${kw.text}">
     <div class="card-top"><span class="card-value">${card.value}</span>
       <span class="card-suit">${s.glyph} ${s.name}</span>
@@ -170,10 +191,9 @@ export function campaignHtml(state) {
     const unlocked = isUnlocked(state.save, i);
     const stats = rivalStats(r, state.save.difficulty);
     const st = state.save.stars[r.id] || 0;
-    const fakeCard = { ...CARDS.find((c) => c.suit === r.suit && c.royal), art: r.art, name: r.name };
     return `<div class="rival-card ${unlocked ? '' : 'locked'}">
       <div class="rival-depth">DUEL ${i + 1} · ${r.depth}</div>
-      <div class="rival-art" style="--suit:${SUITS[r.suit].color};--deep:${SUITS[r.suit].deep}">${creatureSvg(fakeCard)}</div>
+      <div class="rival-art" style="--suit:${SUITS[r.suit].color};--deep:${SUITS[r.suit].deep}">${rivalPortraitHtml(r)}</div>
       <h3>${unlocked ? esc(r.name) : '🔒 ' + esc(r.name)}</h3>
       <div class="rival-title">${esc(r.title)}</div>
       <p class="rival-taunt">“${esc(r.taunt)}”</p>
@@ -234,6 +254,88 @@ export function howtoHtml(state) {
 }
 
 // ----------------------------------------------------------------- duel ---
+// Each trench is a place, not a flat panel: the Lantern Shelf hangs its
+// lamps over coral ledges, the Black Smoker breathes through vent
+// chimneys, the Hadal Floor is cracked rock and old bones. The scene sits
+// behind the cards, so empty lane space still reads as somewhere.
+function laneSceneHtml(i) {
+  const particles = Array.from({ length: 22 }, (_, k) =>
+    `<circle cx="${(k * 61 + i * 37) % 289}" cy="${(k * 83 + i * 29) % 380}" r="${1 + (k % 3) * 0.6}" fill="#c8f6ff" opacity="${0.1 + (k % 4) * 0.05}"/>`).join('');
+  const coralFan = (x, y, s, color) => `<g transform="translate(${x} ${y}) scale(${s})" stroke="${color}" stroke-width="4.4" fill="none" stroke-linecap="round" opacity=".85">
+    <path d="M0 0 V-40 M0 -20 L-19 -38 M0 -26 L17 -45 M-19 -38 L-29 -52 M17 -45 L29 -57"/></g>`;
+  const scenes = [
+    // Lantern Shelf: hanging lamps, coral ledges, small fish in the light.
+    `<rect width="289" height="380" fill="url(#laneSea0)"/>
+     <ellipse cx="144" cy="120" rx="170" ry="130" fill="#2ee6d6" opacity=".13"/>
+     ${[[38, 74, '#ffb84d'], [92, 46, '#3fe8e0'], [150, 84, '#ffb84d'], [208, 40, '#3fe8e0'], [254, 78, '#ffb84d'], [66, 150, '#3fe8e0'], [232, 158, '#ffb84d'], [258, 238, '#3fe8e0'], [222, 300, '#ffb84d']]
+       .map(([x, y, c]) => `<path d="M${x} 0 V${y - 9}" stroke="#155263" stroke-width="2"/>
+         <circle cx="${x}" cy="${y}" r="15" fill="${c}" opacity=".22"/><circle cx="${x}" cy="${y}" r="6.5" fill="${c}"/>
+         <circle cx="${x}" cy="${y}" r="2.6" fill="#fff7e0"/>`).join('')}
+     <path d="M0 380 L0 322 L64 300 L118 330 L176 306 L238 334 L289 314 L289 380Z" fill="#052633"/>
+     <path d="M0 380 L0 348 L80 330 L160 352 L289 338 L289 380Z" fill="#031a24"/>
+     ${coralFan(34, 352, 1.05, '#ff7a5c')}${coralFan(252, 358, 1.2, '#ffb84d')}${coralFan(140, 366, 0.8, '#3fe8e0')}
+     ${[[70, 210], [196, 196], [120, 252], [240, 258]].map(([x, y]) =>
+       `<g transform="translate(${x} ${y})" fill="#0d4256" opacity=".8"><ellipse rx="15" ry="5.4"/><path d="M-13 0 L-23 -7 L-20 0 L-23 7Z"/></g>`).join('')}`,
+    // Black Smoker: vent chimneys, a rising plume, embers over lit cracks.
+    `<rect width="289" height="380" fill="url(#laneSea1)"/>
+     <ellipse cx="144" cy="330" rx="180" ry="90" fill="#ff7a3c" opacity=".2"/><ellipse cx="144" cy="150" rx="150" ry="120" fill="#ffb84d" opacity=".07"/>
+     ${[[52, 150], [144, 196], [238, 132]].map(([x, h]) => `
+       <path d="M${x - 30} 380 L${x - 11} ${380 - h} L${x + 11} ${380 - h} L${x + 32} 380Z" fill="#1c2534"/>
+       <path d="M${x - 30} 380 L${x - 11} ${380 - h} L${x - 2} ${380 - h} L${x - 8} 380Z" fill="#2c3a4f"/>
+       <ellipse cx="${x}" cy="${380 - h}" rx="13" ry="4.6" fill="#ffb84d"/>
+       ${[0, 1, 2, 3].map((k) => `<ellipse cx="${x + (k % 2 ? 13 : -10)}" cy="${380 - h - 24 - k * 36}" rx="${15 + k * 8}" ry="${11 + k * 5}" fill="#3d4c66" opacity="${0.78 - k * 0.13}"/>`).join('')}`).join('')}
+     <path d="M8 362 L64 348 L104 364 L168 346 L224 362 L282 350" stroke="#ff8a3c" stroke-width="3" fill="none" opacity=".8" stroke-linecap="round"/>
+     <path d="M40 376 L110 366 L196 378 L262 368" stroke="#ffb84d" stroke-width="2.2" fill="none" opacity=".6" stroke-linecap="round"/>
+     ${Array.from({ length: 18 }, (_, k) => `<circle cx="${(k * 47) % 289}" cy="${300 - (k * 37) % 220}" r="${1.4 + (k % 3) * 0.7}" fill="#ffb84d" opacity="${0.35 + (k % 4) * 0.14}"/>`).join('')}`,
+    // Hadal Floor: slab rock, glowing cracks, a ribcage half-buried.
+    `<rect width="289" height="380" fill="url(#laneSea2)"/>
+     <ellipse cx="144" cy="90" rx="160" ry="110" fill="#8f7bff" opacity=".14"/><circle cx="238" cy="66" r="30" fill="#aef7ff" opacity=".13"/><circle cx="238" cy="66" r="17" fill="#eafffb" opacity=".16"/>
+     <path d="M0 380 L0 300 L58 326 L112 292 L172 324 L228 296 L289 322 L289 380Z" fill="#0a0d20"/>
+     <path d="M0 380 L0 344 L76 328 L150 350 L289 334 L289 380Z" fill="#05071a"/>
+     <path d="M22 120 L70 168 L58 224 L104 272" stroke="#3fe8e0" stroke-width="3" fill="none" opacity=".8" stroke-linecap="round"/>
+     <path d="M262 96 L222 152 L238 210 L196 262" stroke="#b3a4ff" stroke-width="3" fill="none" opacity=".85" stroke-linecap="round"/>
+     <path d="M30 356 L92 342 L138 358 L206 340 L266 354" stroke="#3fe8e0" stroke-width="2.4" fill="none" opacity=".7" stroke-linecap="round"/>
+     ${[0, 1, 2, 3].map((k) => `<path d="M${96 + k * 30} 368 Q${104 + k * 30} ${316 - k * 4} ${128 + k * 30} 364" stroke="#d8e6ea" stroke-width="5" fill="none" opacity="${0.72 - k * 0.09}" stroke-linecap="round"/>`).join('')}
+     ${Array.from({ length: 14 }, (_, k) => `<circle cx="${(k * 71) % 289}" cy="${40 + (k * 53) % 260}" r="${1.3 + (k % 3) * 0.6}" fill="#aef7ff" opacity="${0.3 + (k % 4) * 0.13}"/>`).join('')}`,
+  ];
+  return `<svg class="lane-scene" viewBox="0 0 289 380" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="laneSea0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a4250"/><stop offset="1" stop-color="#04222e"/></linearGradient>
+      <linearGradient id="laneSea1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141824"/><stop offset="1" stop-color="#0a0c12"/></linearGradient>
+      <linearGradient id="laneSea2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#131038"/><stop offset="1" stop-color="#05071a"/></linearGradient>
+    </defs>${scenes[i]}${particles}</svg>`;
+}
+
+// One portrait treatment per rival: the Widow keeps her lanterns, Old
+// Brineback sits under a barnacled arch, the Saint wears a halo over his
+// vents, and Hadal gets a crown of teeth over the ledger's ruled lines.
+function rivalPortraitHtml(rival) {
+  const s = SUITS[rival.suit];
+  const motifs = {
+    vex: `<circle cx="60" cy="40" r="34" fill="none" stroke="#ffb84d" stroke-width="2" stroke-dasharray="3 7" opacity=".8"/>
+      ${[[26, 22], [94, 22], [18, 52], [102, 52], [60, 8]].map(([x, y]) =>
+        `<circle cx="${x}" cy="${y}" r="9" fill="#ffb84d" opacity=".25"/><circle cx="${x}" cy="${y}" r="3.6" fill="#ffd76a"/>`).join('')}
+      <path d="M14 78 Q30 30 60 26 Q90 30 106 78" stroke="#3fe8e0" stroke-width="2.4" fill="none" opacity=".45"/>`,
+    brineback: `<path d="M8 78 L14 30 Q60 2 106 30 L112 78 L96 78 L92 40 Q60 20 28 40 L24 78Z" fill="#2a1c08" opacity=".9"/>
+      ${[[24, 34], [44, 20], [66, 16], [88, 24], [100, 42], [16, 54]].map(([x, y]) =>
+        `<circle cx="${x}" cy="${y}" r="4.4" fill="#ffb84d" opacity=".75"/><circle cx="${x}" cy="${y}" r="1.8" fill="#4d2c05"/>`).join('')}
+      <path d="M0 78 L34 68 L66 76 L120 66 L120 78Z" fill="#1c1206"/>`,
+    smoker: `<ellipse cx="60" cy="15" rx="27" ry="8" fill="none" stroke="#ffd76a" stroke-width="3.4" opacity=".95"/>
+      <ellipse cx="60" cy="15" rx="27" ry="8" fill="none" stroke="#ffb84d" stroke-width="8" opacity=".22"/>
+      ${[[16, 44], [104, 38]].map(([x, h]) => `<path d="M${x - 13} 78 L${x - 5} ${78 - h} L${x + 5} ${78 - h} L${x + 14} 78Z" fill="#0b0f16"/>
+        <ellipse cx="${x}" cy="${78 - h}" rx="6.4" ry="2.4" fill="#ffb84d"/>
+        <ellipse cx="${x + 4}" cy="${78 - h - 12}" rx="9" ry="6" fill="#232b3a" opacity=".7"/>`).join('')}
+      <path d="M6 72 L40 66 L76 73 L114 65" stroke="#ff8a3c" stroke-width="2.4" fill="none" opacity=".75" stroke-linecap="round"/>`,
+    hadal: `<path d="M28 26 L36 6 L47 22 L60 2 L73 22 L84 6 L92 26 Q60 16 28 26Z" fill="#ffd76a"/>
+      ${[34, 46, 58, 70].map((y) => `<path d="M8 ${y} H112" stroke="#8f7bff" stroke-width="1.6" opacity=".4"/>`).join('')}
+      <path d="M12 78 L34 58 L28 44 M108 78 L88 56 L96 40" stroke="#ff6a55" stroke-width="2.6" fill="none" opacity=".8" stroke-linecap="round"/>`,
+  };
+  const fakeCard = { ...CARDS.find((c) => c.suit === rival.suit && c.royal), art: rival.art, name: rival.name };
+  return `<svg class="portrait-bg" viewBox="0 0 120 78" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="120" height="78" fill="${s.deep}"/>${motifs[rival.id] || ''}</svg>
+    <div class="portrait-creature">${creatureSvg(fakeCard)}</div>`;
+}
+
 function laneHtml(state, i) {
   const d = state.duel;
   const lane = LANES[i];
@@ -246,12 +348,13 @@ function laneHtml(state, i) {
   const myScore = scoreLane(myCards, revealed ? rivalCards : [], pressureSuit, { counterBonus: state.run.counterBonus });
   const rivalScore = revealed ? scoreLane(rivalCards, myCards, pressureSuit, {}) : null;
   const predicted = d.predicted ? d.predicted[i] : 0;
-  const mini = (c, cls) => cardHtml(c, { cls: `mini ${cls}` });
+  // Reveal flips stagger trench by trench, card by card, rival side first.
+  const mini = (c, cls, delay) => cardHtml(c, { cls: `mini ${cls}`, delay });
   const rivalRow = rivalCards.length
-    ? rivalCards.map((c) => revealed ? mini(c, 'flip-in') : cardBackHtml('mini')).join('')
+    ? rivalCards.map((c, k) => revealed ? mini(c, 'flip-in', i * 260 + k * 110) : cardBackHtml('mini')).join('')
     : '<div class="lane-empty">no rival cards</div>';
   const myRow = myCards.length
-    ? myCards.map((c) => mini(c, revealed ? 'flip-in' : '')).join('')
+    ? myCards.map((c, k) => mini(c, revealed ? 'flip-in' : '', revealed ? i * 260 + 140 + k * 110 : 0)).join('')
     : '<div class="lane-empty">commit here — click trench or press ' + 'QWE'[i] + '</div>';
   const breakdown = (score) => score.parts.map((p) => `${p.label} ${p.amount}`).join(' + ') || '—';
   const verdict = result
@@ -260,13 +363,14 @@ function laneHtml(state, i) {
       : '<span class="draw-text">DEAD EVEN</span>')
     : `<span class="pred-text">predicted rival ≈ ${predicted}</span>`;
   return `<div class="lane ${state.selected !== null && !revealed ? 'targetable' : ''} ${result ? 'lane-' + result.winner : ''}"
-      data-action="lane" data-index="${i}">
+      data-action="lane" data-index="${i}" style="--pop-delay:${i * 260 + 380}ms">
+    ${laneSceneHtml(i)}
     <div class="lane-head"><div><b>${lane.name}</b><small>${lane.depth} · trench ${'QWE'[i]}</small></div>
       <div class="pressure" style="--suit:${ps.color}" title="Pressure: ${ps.name} cards gain +1 here this round">
         PRESSURE ${ps.glyph} ${ps.name} +1</div></div>
     <div class="lane-row rival-row-cards">${rivalRow}</div>
     <div class="lane-vs"><span class="vs-rival">${revealed ? rivalScore.total : '?'}</span>
-      <span class="vs-mid">${verdict}</span><span class="vs-mine">${myCards.length ? myScore.total : 0}</span></div>
+      <span class="vs-mid ${result ? 'verdict-pop' : ''}">${verdict}</span><span class="vs-mine">${myCards.length ? myScore.total : 0}</span></div>
     <div class="lane-row my-row-cards">${myRow}</div>
     <div class="lane-break">${myCards.length ? 'you: ' + breakdown(myScore) : 'your trench total appears here'}${revealed && rivalCards.length ? '<br>rival: ' + breakdown(rivalScore) : ''}</div>
   </div>`;
@@ -286,12 +390,12 @@ export function duelHtml(state) {
   })).join('');
   const logHtml = d.log.slice(-7).map((line) => `<div class="log-line">${line}</div>`).join('');
   const floaters = (d.floaters || []).map((f) =>
-    `<div class="floater ${f.cls}" style="left:${f.x}%;top:${f.y}%">${f.text}</div>`).join('');
+    `<div class="floater ${f.cls}" style="left:${f.x}%;top:${f.y}%;animation-delay:${f.delay || 0}ms">${f.text}</div>`).join('');
   return `${topBar(state)}<main class="duel">
     <section class="table">
       <div class="rival-strip">
         <div class="rival-avatar" style="--suit:${SUITS[rival.suit].color};--deep:${SUITS[rival.suit].deep}">
-          ${creatureSvg({ ...CARDS.find((c) => c.suit === rival.suit && c.royal), art: rival.art })}</div>
+          ${rivalPortraitHtml(rival)}</div>
         <div class="rival-meta"><b>${esc(rival.name)}</b><small>${esc(rival.title)} · deck ${d.rivalDeck.length} · discard ${d.rivalDiscard.length} · hand ${d.rivalHand.length}</small>
           <div class="intent">⚠ ${esc(d.intent)}</div>
           <div class="reads">👁 ${esc(d.reads)}</div></div>

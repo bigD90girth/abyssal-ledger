@@ -179,11 +179,17 @@ function surface() {
     }
   }
   for (const cards of d.committed) for (const c of cards) d.history.push(c.suit);
+  // Damage numbers land over the trench that dealt them, staggered with
+  // the flip-in, big enough to read across the table.
   d.floaters = result.lanes.map((lane, i) => lane.winner === 'draw' ? null : {
     text: `-${lane.damage} ♥`,
     cls: lane.winner === 'player' ? 'good' : 'bad',
-    x: 14 + i * 30, y: lane.winner === 'player' ? 12 : 58,
+    x: 11 + i * 33, y: lane.winner === 'player' ? 9 : 80,
+    delay: i * 260 + 420,
   }).filter(Boolean);
+  if (result.healPlayer) {
+    d.floaters.push({ text: `+${result.healPlayer} ♥`, cls: 'good', x: 44, y: 80, delay: 900 });
+  }
   sfx.surface();
   result.lanes.forEach((_, i) => sfx.flip(i));
   if (result.damageToPlayer) setTimeout(() => sfx.hit(), 350);

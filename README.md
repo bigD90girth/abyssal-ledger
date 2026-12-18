@@ -57,12 +57,18 @@ Then you hit SURFACE! and everything flips at once.
   mark clean wins, later trenches stay locked until you earn them,
   and between duels you draft one of three boons — extra Oxygen, a
   wider hand, sharper counters — that stay with you for the run.
-  Easy, Normal and Hard.
+  Easy, Normal and Hard. Each rival keeps its own portrait, too: the
+  Widow among her lanterns, Brineback under his barnacled arch, the
+  Saint haloed over his vents, Hadal crowned over the ruled lines.
 - **The table manners you'd expect.** Undo a commit, full keyboard
   play (1–6 select, Q/W/E trench, Enter to SURFACE, H hint, U undo),
   deck and discard counts on both sides, synthesized sonar-and-splash
-  sound with a mute toggle, cards that flip on the reveal, damage
-  numbers, and win and loss screens that show the whole bill.
+  sound with a mute toggle, and win and loss screens that show the
+  whole bill. The trenches themselves are places now — lamps and
+  coral on the Shelf, smoking chimneys at the Smoker, cracked rock
+  and old ribs on the Hadal Floor — and when you SURFACE the cards
+  flip trench by trench while the verdict and the damage land big
+  enough to read from across the room.
 
 ## How the numbers stay honest
 
